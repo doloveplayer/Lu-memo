@@ -437,15 +437,8 @@
                                     </StackPanel>
                                 </StackPanel>
 
-                                <!-- 4. Trailing Rich Text Body (write freely below todos & table!) -->
+                                <!-- 4. Trailing Rich Text Body (write freely below todos & table, pure blank canvas) -->
                                 <Grid x:Name="TrailingProsePanel" Visibility="Collapsed" Margin="0,8,0,4">
-                                    <TextBlock x:Name="TrailingProsePlaceholder"
-                                               Text="点击此处在待办/表格下方继续输入文字..."
-                                               FontSize="12.5"
-                                               Foreground="{DynamicResource TextSubtle}"
-                                               Opacity="0.65"
-                                               Margin="4,2,0,0"
-                                               IsHitTestVisible="False" />
                                     <RichTextBox x:Name="TrailingProseRichBox"
                                                  Background="Transparent"
                                                  BorderThickness="0"
@@ -459,7 +452,6 @@
                                                  AllowDrop="True"
                                                  VerticalScrollBarVisibility="Disabled"
                                                  GotFocus="RichBox_GotFocus"
-                                                 LostFocus="TrailingProseRichBox_LostFocus"
                                                  PreviewKeyDown="ProseRichBox_PreviewKeyDown"
                                                  PreviewDragOver="ProseRichBox_PreviewDragOver"
                                                  PreviewDrop="ProseRichBox_PreviewDrop"

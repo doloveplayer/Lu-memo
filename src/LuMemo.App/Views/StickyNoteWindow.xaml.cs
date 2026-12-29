@@ -1150,21 +1150,6 @@ public partial class StickyNoteWindow : Window
         bool hasTrailingText = !string.IsNullOrWhiteSpace(trailingText);
 
         TrailingProsePanel.Visibility = (hasStructuredBlocks || hasTrailingText) ? Visibility.Visible : Visibility.Collapsed;
-        UpdateTrailingPlaceholder();
-    }
-
-    private void UpdateTrailingPlaceholder()
-    {
-        if (TrailingProsePanel.Visibility != Visibility.Visible)
-        {
-            TrailingProsePlaceholder.Visibility = Visibility.Collapsed;
-            return;
-        }
-
-        string trailingText = RichTextMarkdownConverter.FlowDocumentToMarkdown(TrailingProseRichBox.Document);
-        TrailingProsePlaceholder.Visibility = (string.IsNullOrWhiteSpace(trailingText) && !TrailingProseRichBox.IsKeyboardFocused)
-            ? Visibility.Visible
-            : Visibility.Collapsed;
     }
 
     private void FocusTrailingProseBox()
@@ -1175,7 +1160,6 @@ public partial class StickyNoteWindow : Window
         {
             TrailingProseRichBox.Focus();
             TrailingProseRichBox.CaretPosition = TrailingProseRichBox.Document.ContentEnd;
-            UpdateTrailingPlaceholder();
         }, DispatcherPriority.Input);
     }
 
@@ -1183,10 +1167,7 @@ public partial class StickyNoteWindow : Window
     {
         if (sender is RichTextBox rtb)
             _activeRichBox = rtb;
-        UpdateTrailingPlaceholder();
     }
-
-    private void TrailingProseRichBox_LostFocus(object sender, RoutedEventArgs e) => UpdateTrailingPlaceholder();
 
     private void VisualScroll_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
@@ -1484,11 +1465,7 @@ public partial class StickyNoteWindow : Window
 
     #endregion
 
-    private void ProseRichBox_TextChanged(object sender, TextChangedEventArgs e)
-    {
-        UpdateTrailingPlaceholder();
-        ScheduleAutoSave();
-    }
+    private void ProseRichBox_TextChanged(object sender, TextChangedEventArgs e) => ScheduleAutoSave();
 
     private void ProseRichBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -1545,7 +1522,6 @@ public partial class StickyNoteWindow : Window
         var pt = e.GetPosition(rtb);
         var dropPos = rtb.GetPositionFromPoint(pt, snapToText: true) ?? rtb.CaretPosition;
         RichTextMarkdownConverter.InsertChipAt(dropPos, label, relPath, isImageLink: true, OpenRelativeOrAbsoluteTarget);
-        UpdateTrailingPlaceholder();
         ScheduleAutoSave();
     }
 

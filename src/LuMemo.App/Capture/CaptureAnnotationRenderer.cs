@@ -47,7 +47,7 @@ public static class CaptureAnnotationRenderer
         double dx = end.X - start.X;
         double dy = end.Y - start.Y;
         double len = Math.Sqrt(dx * dx + dy * dy);
-        if (len < 3)
+        if (len < 4)
         {
             geom.Freeze();
             return geom;
@@ -58,12 +58,10 @@ public static class CaptureAnnotationRenderer
         double px = -uy;
         double py = ux;
 
-        double maxHeadLen = Math.Min(30, len * 0.62);
-        double minHeadLen = Math.Min(12, maxHeadLen);
-        double headLen = Math.Clamp(thickness * 4.8, minHeadLen, maxHeadLen);
+        double headLen = Math.Min(Math.Max(12.0, thickness * 4.8), Math.Min(30.0, len * 0.62));
         double headHalfW = headLen * 0.46;
-        double neckHalfW = Math.Clamp(thickness * 0.62, 1.2, headHalfW * 0.75);
-        double tailHalfW = Math.Clamp(thickness * 0.24, 0.6, neckHalfW * 0.8);
+        double neckHalfW = Math.Min(Math.Max(1.2, thickness * 0.62), headHalfW * 0.75);
+        double tailHalfW = Math.Min(Math.Max(0.6, thickness * 0.24), neckHalfW * 0.8);
 
         Point neck = new(end.X - ux * headLen, end.Y - uy * headLen);
 
