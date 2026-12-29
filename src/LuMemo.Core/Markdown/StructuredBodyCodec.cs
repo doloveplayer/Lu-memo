@@ -81,6 +81,12 @@ public static partial class StructuredBodyCodec
     [GeneratedRegex(@"^\s*(---|\*\*\*|___)\s*$")]
     private static partial Regex HorizontalRuleRegex();
 
+    [GeneratedRegex(@"^图\d+$")]
+    private static partial Regex DefaultFigureLabelRegex();
+
+    [GeneratedRegex(@"\[(?<label>[^\]]+)\]\((?<path>[^)\r\n]+)\)")]
+    private static partial Regex AnyInlineLinkRegex();
+
     public static StructuredNoteBody Parse(string rawBody)
     {
         var result = new StructuredNoteBody();
@@ -199,7 +205,44 @@ public static partial class StructuredBodyCodec
             proseLines.RemoveAt(proseLines.Count - 1);
 
         result.ProseMarkdown = string.Join("\n", proseLines);
+        NormalizeDefaultFigureNumbers(result);
         return result;
+    }
+
+    /// <summary>
+    /// If all gallery images use auto-generated "图N" labels and have gaps (e.g. 图2, 图3),
+    /// renumbers them sequentially (图1, 图2) and updates matching inline links in ProseMarkdown.
+    /// </summary>
+    public static void NormalizeDefaultFigureNumbers(StructuredNoteBody body)
+    {
+        if (body.Images.Count == 0)
+            return;
+
+        bool allDefault = body.Images.All(img => string.IsNullOrWhiteSpace(img.Label) || DefaultFigureLabelRegex().IsMatch(img.Label));
+        if (!allDefault)
+            return;
+
+        var labelMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        bool changed = false;
+        for (int i = 0; i < body.Images.Count; i++)
+        {
+            string expected = $"图{i + 1}";
+            if (!string.Equals(body.Images[i].Label, expected, StringComparison.Ordinal))
+            {
+                body.Images[i].Label = expected;
+                changed = true;
+            }
+            labelMap[body.Images[i].RelativePath] = expected;
+        }
+
+        if (!changed || string.IsNullOrEmpty(body.ProseMarkdown))
+            return;
+
+        body.ProseMarkdown = AnyInlineLinkRegex().Replace(body.ProseMarkdown, m =>
+        {
+            string path = m.Groups["path"].Value.Trim();
+            return labelMap.TryGetValue(path, out var newLabel) ? $"[{newLabel}]({path})" : m.Value;
+        });
     }
 
     public static string Serialize(StructuredNoteBody body, string lineEnding = "\n")

@@ -163,18 +163,86 @@ public static partial class RichTextMarkdownConverter
 
     /// <summary>
     /// Recursively removes all inline image link chips pointing to the given relative asset path
-    /// (including chips nested inside formatting Spans) so deleting an image leaves zero stale tags.
+    /// (including chips nested inside formatting Spans) and collapses paragraphs that become empty
+    /// so deleting an image leaves neither stale tags nor blank gap lines.
     /// </summary>
     public static int RemoveInlineImageChips(FlowDocument doc, string relativePath)
     {
         int removed = 0;
+        var emptyParagraphsToRemove = new List<Paragraph>();
+
         foreach (var block in doc.Blocks.ToList())
         {
             if (block is Paragraph para)
-                removed += RemoveChipsFromCollection(para.Inlines, relativePath);
+            {
+                int removedInPara = RemoveChipsFromCollection(para.Inlines, relativePath);
+                removed += removedInPara;
+                if (removedInPara > 0 && IsParagraphVisuallyEmpty(para))
+                    emptyParagraphsToRemove.Add(para);
+            }
         }
+
+        foreach (var emptyPara in emptyParagraphsToRemove)
+        {
+            if (doc.Blocks.Count > 1)
+                doc.Blocks.Remove(emptyPara);
+        }
+
         return removed;
     }
+
+    /// <summary>
+    /// Updates visible label text, Tag, and ToolTip of all inline image chips in-place
+    /// when images are renumbered (e.g. 图2/图3 -> 图1/图2 after deleting 图1).
+    /// </summary>
+    public static void RelabelInlineImageChips(FlowDocument doc, IReadOnlyDictionary<string, string> pathToNewLabel)
+    {
+        foreach (var block in doc.Blocks)
+        {
+            if (block is Paragraph para)
+                RelabelChipsInCollection(para.Inlines, pathToNewLabel);
+        }
+    }
+
+    private static void RelabelChipsInCollection(InlineCollection inlines, IReadOnlyDictionary<string, string> pathToNewLabel)
+    {
+        foreach (var inline in inlines)
+        {
+            if (inline is InlineUIContainer container
+                && container.Child is Border border
+                && TryDecodeTag(border.Tag, out _, out var target, out bool isImage)
+                && isImage
+                && pathToNewLabel.TryGetValue(target, out var newLabel))
+            {
+                border.Tag = EncodeTag(newLabel, target, isImageLink: true);
+                border.ToolTip = $"点击用系统照片查看器打开 ({newLabel})";
+                if (border.Child is TextBlock tb)
+                    tb.Text = newLabel;
+            }
+            else if (inline is Span span)
+            {
+                RelabelChipsInCollection(span.Inlines, pathToNewLabel);
+            }
+        }
+    }
+
+    private static bool IsParagraphVisuallyEmpty(Paragraph para)
+    {
+        foreach (var inline in para.Inlines)
+        {
+            if (!IsInlineVisuallyEmpty(inline))
+                return false;
+        }
+        return true;
+    }
+
+    private static bool IsInlineVisuallyEmpty(Inline inline) => inline switch
+    {
+        Run run => string.IsNullOrWhiteSpace(run.Text),
+        Span span => span.Inlines.All(IsInlineVisuallyEmpty),
+        LineBreak => true,
+        _ => false
+    };
 
     private static int RemoveChipsFromCollection(InlineCollection inlines, string relativePath)
     {

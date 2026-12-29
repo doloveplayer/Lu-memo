@@ -550,12 +550,22 @@ public partial class StickyNoteWindow : Window
                     try
                     {
                         RichTextMarkdownConverter.RemoveInlineImageChips(ProseRichBox.Document, capturedRelPath);
+                        _structured.Images.RemoveAll(x => string.Equals(x.RelativePath, capturedRelPath, StringComparison.OrdinalIgnoreCase));
+
+                        // Renumber remaining images sequentially (图1, 图2, ...) and sync inline chips
+                        var labelMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+                        for (int idx = 0; idx < _structured.Images.Count; idx++)
+                        {
+                            string newLabel = $"图{idx + 1}";
+                            _structured.Images[idx].Label = newLabel;
+                            labelMap[_structured.Images[idx].RelativePath] = newLabel;
+                        }
+                        RichTextMarkdownConverter.RelabelInlineImageChips(ProseRichBox.Document, labelMap);
                     }
                     finally
                     {
                         _suppressEvents = false;
                     }
-                    _structured.Images.RemoveAll(x => string.Equals(x.RelativePath, capturedRelPath, StringComparison.OrdinalIgnoreCase));
                     RebuildImageGallery();
                     ScheduleAutoSave();
                 };

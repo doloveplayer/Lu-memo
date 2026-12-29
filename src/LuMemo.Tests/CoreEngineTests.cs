@@ -216,6 +216,25 @@ extra_nested:
         Assert.Equal("#E11D48", resolved.DotHex);
     }
 
+    [Fact]
+    public void StructuredBodyCodec_NormalizesGappedFigureNumbersOnParse()
+    {
+        const string markdown = """
+实验对比 [图2](../assets/a2.png) 与 [图3](../assets/a3.png)
+
+---
+![图2](../assets/a2.png)
+![图3](../assets/a3.png)
+""";
+
+        var parsed = StructuredBodyCodec.Parse(markdown);
+        Assert.Equal(2, parsed.Images.Count);
+        Assert.Equal("图1", parsed.Images[0].Label);
+        Assert.Equal("图2", parsed.Images[1].Label);
+        Assert.Contains("[图1](../assets/a2.png)", parsed.ProseMarkdown);
+        Assert.Contains("[图2](../assets/a3.png)", parsed.ProseMarkdown);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
