@@ -44,6 +44,7 @@ public partial class ScreenCaptureOverlay : Window
 
     private readonly Func<byte[], string> _onRegionCaptured;
     private readonly List<CaptureAnnotation> _annotations = [];
+    private readonly List<(Canvas Layer, UIElement[] Visuals)> _annotationVisuals = [];
     private readonly Rectangle[] _resizeHandles;
 
     private BitmapSource? _desktopSnapshot;
@@ -507,7 +508,7 @@ public partial class ScreenCaptureOverlay : Window
 
     #endregion
 
-    #region Annotation Drawing (Rect, Arrow, Mosaic, Text) & Redraw
+    #region Annotation Drawing (Rect, Arrow, Mosaic, Text) & Incremental Layers
 
     private void BeginAnnotationStroke(Point startDip)
     {
@@ -589,6 +590,7 @@ public partial class ScreenCaptureOverlay : Window
     {
         ClearLivePreviewShapes();
         var preset = SizePresets[_activeSizeIndex];
+        CaptureAnnotation? added = null;
 
         switch (_activeTool)
         {
@@ -596,27 +598,31 @@ public partial class ScreenCaptureOverlay : Window
             {
                 var r = MakeRect(_dragStartDip, endDip);
                 if (r.Width >= 4 && r.Height >= 4)
-                    _annotations.Add(new RectAnnotation(r, _activeColor, preset.StrokeDip));
+                    added = new RectAnnotation(r, _activeColor, preset.StrokeDip);
                 break;
             }
             case CaptureAnnotationTool.Arrow:
             {
                 double dist = (_dragStartDip - endDip).Length;
                 if (dist >= 8)
-                    _annotations.Add(new ArrowAnnotation(_dragStartDip, endDip, _activeColor, preset.StrokeDip));
+                    added = new ArrowAnnotation(_dragStartDip, endDip, _activeColor, preset.StrokeDip);
                 break;
             }
             case CaptureAnnotationTool.Mosaic:
             {
                 var r = ExpandThinMosaicRect(MakeRect(_dragStartDip, endDip));
                 if (r.Width >= 6 && r.Height >= 6)
-                    _annotations.Add(new MosaicAnnotation(r, preset.MosaicPx));
+                    added = new MosaicAnnotation(r, preset.MosaicPx);
                 break;
             }
         }
 
-        RebuildCommittedAnnotationLayers();
-        UpdateUndoButtonState();
+        if (added != null)
+        {
+            _annotations.Add(added);
+            AppendAnnotationVisual(added);
+            UpdateUndoButtonState();
+        }
     }
 
     private static Rect ExpandThinMosaicRect(Rect r)
@@ -679,8 +685,9 @@ public partial class ScreenCaptureOverlay : Window
             if (!string.IsNullOrEmpty(text))
             {
                 var preset = SizePresets[_activeSizeIndex];
-                _annotations.Add(new TextAnnotation(_pendingTextPosDip, text, _activeColor, preset.FontDip));
-                RebuildCommittedAnnotationLayers();
+                var ann = new TextAnnotation(_pendingTextPosDip, text, _activeColor, preset.FontDip);
+                _annotations.Add(ann);
+                AppendAnnotationVisual(ann);
                 UpdateUndoButtonState();
             }
         }
@@ -697,100 +704,129 @@ public partial class ScreenCaptureOverlay : Window
         Focus();
     }
 
-    private void RebuildCommittedAnnotationLayers()
+    /// <summary>
+    /// Incrementally renders and attaches visuals for a single newly committed annotation
+    /// without clearing or recomputing any existing mosaic slices or vector shapes.
+    /// </summary>
+    private void AppendAnnotationVisual(CaptureAnnotation ann)
     {
+        switch (ann)
+        {
+            case MosaicAnnotation m when _desktopSnapshot != null:
+            {
+                var (bmp, snappedDip) = CaptureAnnotationRenderer.CreateLiveMosaicPreview(
+                    _desktopSnapshot, m.BoundsDip, _dpiScaleX, _dpiScaleY, m.BlockSizePx);
+                if (bmp != null)
+                {
+                    var img = new Image
+                    {
+                        Source = bmp,
+                        Width = snappedDip.Width,
+                        Height = snappedDip.Height,
+                        Stretch = Stretch.Fill,
+                        IsHitTestVisible = false
+                    };
+                    RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
+                    Canvas.SetLeft(img, snappedDip.X);
+                    Canvas.SetTop(img, snappedDip.Y);
+                    MosaicCanvas.Children.Add(img);
+                    _annotationVisuals.Add((MosaicCanvas, [img]));
+                }
+                else
+                {
+                    _annotationVisuals.Add((MosaicCanvas, []));
+                }
+                break;
+            }
+            case RectAnnotation r:
+            {
+                var strokeBrush = new SolidColorBrush(r.StrokeColor);
+                strokeBrush.Freeze();
+                var rectShape = new Rectangle
+                {
+                    Width = r.BoundsDip.Width,
+                    Height = r.BoundsDip.Height,
+                    Stroke = strokeBrush,
+                    StrokeThickness = r.ThicknessDip,
+                    RadiusX = 2,
+                    RadiusY = 2,
+                    Fill = Brushes.Transparent,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(rectShape, r.BoundsDip.X);
+                Canvas.SetTop(rectShape, r.BoundsDip.Y);
+                AnnotationCanvas.Children.Add(rectShape);
+                _annotationVisuals.Add((AnnotationCanvas, [rectShape]));
+                break;
+            }
+            case ArrowAnnotation a:
+            {
+                var fillBrush = new SolidColorBrush(a.FillColor);
+                fillBrush.Freeze();
+                var path = new System.Windows.Shapes.Path
+                {
+                    Fill = fillBrush,
+                    Data = CaptureAnnotationRenderer.BuildArrowGeometry(a.StartDip, a.EndDip, a.ThicknessDip),
+                    IsHitTestVisible = false
+                };
+                AnnotationCanvas.Children.Add(path);
+                _annotationVisuals.Add((AnnotationCanvas, [path]));
+                break;
+            }
+            case TextAnnotation t:
+            {
+                var shadowColor = (t.ForegroundColor.R + t.ForegroundColor.G + t.ForegroundColor.B) > 480
+                    ? Color.FromArgb(180, 15, 23, 42)
+                    : Color.FromArgb(160, 255, 255, 255);
+                var shadowBrush = new SolidColorBrush(shadowColor);
+                shadowBrush.Freeze();
+                var fgBrush = new SolidColorBrush(t.ForegroundColor);
+                fgBrush.Freeze();
+
+                var shadowTb = new TextBlock
+                {
+                    Text = t.Text,
+                    FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = t.FontSizeDip,
+                    Foreground = shadowBrush,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(shadowTb, t.PositionDip.X + 1);
+                Canvas.SetTop(shadowTb, t.PositionDip.Y + 1);
+                AnnotationCanvas.Children.Add(shadowTb);
+
+                var tb = new TextBlock
+                {
+                    Text = t.Text,
+                    FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+                    FontWeight = FontWeights.SemiBold,
+                    FontSize = t.FontSizeDip,
+                    Foreground = fgBrush,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(tb, t.PositionDip.X);
+                Canvas.SetTop(tb, t.PositionDip.Y);
+                AnnotationCanvas.Children.Add(tb);
+                _annotationVisuals.Add((AnnotationCanvas, [shadowTb, tb]));
+                break;
+            }
+            default:
+                _annotationVisuals.Add((AnnotationCanvas, []));
+                break;
+        }
+    }
+
+    private void ClearCommittedAnnotationVisuals()
+    {
+        foreach (UIElement child in MosaicCanvas.Children)
+        {
+            if (child is Image img)
+                img.Source = null;
+        }
         MosaicCanvas.Children.Clear();
         AnnotationCanvas.Children.Clear();
-
-        foreach (var ann in _annotations)
-        {
-            switch (ann)
-            {
-                case MosaicAnnotation m when _desktopSnapshot != null:
-                {
-                    var (bmp, snappedDip) = CaptureAnnotationRenderer.CreateLiveMosaicPreview(
-                        _desktopSnapshot, m.BoundsDip, _dpiScaleX, _dpiScaleY, m.BlockSizePx);
-                    if (bmp != null)
-                    {
-                        var img = new Image
-                        {
-                            Source = bmp,
-                            Width = snappedDip.Width,
-                            Height = snappedDip.Height,
-                            Stretch = Stretch.Fill,
-                            IsHitTestVisible = false
-                        };
-                        RenderOptions.SetBitmapScalingMode(img, BitmapScalingMode.NearestNeighbor);
-                        Canvas.SetLeft(img, snappedDip.X);
-                        Canvas.SetTop(img, snappedDip.Y);
-                        MosaicCanvas.Children.Add(img);
-                    }
-                    break;
-                }
-                case RectAnnotation r:
-                {
-                    var rectShape = new Rectangle
-                    {
-                        Width = r.BoundsDip.Width,
-                        Height = r.BoundsDip.Height,
-                        Stroke = new SolidColorBrush(r.StrokeColor),
-                        StrokeThickness = r.ThicknessDip,
-                        RadiusX = 2,
-                        RadiusY = 2,
-                        Fill = Brushes.Transparent,
-                        IsHitTestVisible = false
-                    };
-                    Canvas.SetLeft(rectShape, r.BoundsDip.X);
-                    Canvas.SetTop(rectShape, r.BoundsDip.Y);
-                    AnnotationCanvas.Children.Add(rectShape);
-                    break;
-                }
-                case ArrowAnnotation a:
-                {
-                    var path = new System.Windows.Shapes.Path
-                    {
-                        Fill = new SolidColorBrush(a.FillColor),
-                        Data = CaptureAnnotationRenderer.BuildArrowGeometry(a.StartDip, a.EndDip, a.ThicknessDip),
-                        IsHitTestVisible = false
-                    };
-                    AnnotationCanvas.Children.Add(path);
-                    break;
-                }
-                case TextAnnotation t:
-                {
-                    var shadowColor = (t.ForegroundColor.R + t.ForegroundColor.G + t.ForegroundColor.B) > 480
-                        ? Color.FromArgb(180, 15, 23, 42)
-                        : Color.FromArgb(160, 255, 255, 255);
-
-                    var shadowTb = new TextBlock
-                    {
-                        Text = t.Text,
-                        FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
-                        FontWeight = FontWeights.SemiBold,
-                        FontSize = t.FontSizeDip,
-                        Foreground = new SolidColorBrush(shadowColor),
-                        IsHitTestVisible = false
-                    };
-                    Canvas.SetLeft(shadowTb, t.PositionDip.X + 1);
-                    Canvas.SetTop(shadowTb, t.PositionDip.Y + 1);
-                    AnnotationCanvas.Children.Add(shadowTb);
-
-                    var tb = new TextBlock
-                    {
-                        Text = t.Text,
-                        FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
-                        FontWeight = FontWeights.SemiBold,
-                        FontSize = t.FontSizeDip,
-                        Foreground = new SolidColorBrush(t.ForegroundColor),
-                        IsHitTestVisible = false
-                    };
-                    Canvas.SetLeft(tb, t.PositionDip.X);
-                    Canvas.SetTop(tb, t.PositionDip.Y);
-                    AnnotationCanvas.Children.Add(tb);
-                    break;
-                }
-            }
-        }
+        _annotationVisuals.Clear();
     }
 
     #endregion
@@ -857,8 +893,19 @@ public partial class ScreenCaptureOverlay : Window
         if (_annotations.Count == 0)
             return;
 
-        _annotations.RemoveAt(_annotations.Count - 1);
-        RebuildCommittedAnnotationLayers();
+        int lastIdx = _annotations.Count - 1;
+        _annotations.RemoveAt(lastIdx);
+        if (lastIdx < _annotationVisuals.Count)
+        {
+            var (layer, visuals) = _annotationVisuals[lastIdx];
+            foreach (var v in visuals)
+            {
+                if (v is Image img)
+                    img.Source = null;
+                layer.Children.Remove(v);
+            }
+            _annotationVisuals.RemoveAt(lastIdx);
+        }
         UpdateUndoButtonState();
     }
 
@@ -867,8 +914,7 @@ public partial class ScreenCaptureOverlay : Window
         CancelInlineText();
         ClearLivePreviewShapes();
         _annotations.Clear();
-        MosaicCanvas.Children.Clear();
-        AnnotationCanvas.Children.Clear();
+        ClearCommittedAnnotationVisuals();
         MosaicCanvas.Clip = null;
         AnnotationCanvas.Clip = null;
 
@@ -1197,12 +1243,11 @@ public partial class ScreenCaptureOverlay : Window
 
     private void OnOverlayClosed(object? sender, EventArgs e)
     {
-        MosaicCanvas.Children.Clear();
-        AnnotationCanvas.Children.Clear();
+        ClearCommittedAnnotationVisuals();
         _annotations.Clear();
         FrozenScreenImage.Source = null;
         _desktopSnapshot = null;
-        GC.Collect(0, GCCollectionMode.Optimized);
+        CaptureAnnotationRenderer.ScheduleDeferredLohCleanup();
     }
 
     #endregion

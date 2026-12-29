@@ -1,5 +1,8 @@
 using System.Globalization;
 using System.IO;
+using System.Runtime;
+using System.Threading;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -37,6 +40,26 @@ public static class CaptureAnnotationRenderer
         FontStyles.Normal,
         FontWeights.SemiBold,
         FontStretches.Normal);
+
+    private static int _lohCleanupVersion;
+
+    /// <summary>
+    /// Schedules a debounced, non-blocking Gen 2 / LOH compaction after large desktop or pinned
+    /// bitmaps are released so working set returns to baseline without blocking the UI thread.
+    /// </summary>
+    public static void ScheduleDeferredLohCleanup(int delayMs = 600)
+    {
+        int version = Interlocked.Increment(ref _lohCleanupVersion);
+        _ = Task.Run(async () =>
+        {
+            await Task.Delay(delayMs).ConfigureAwait(false);
+            if (Volatile.Read(ref _lohCleanupVersion) != version)
+                return;
+
+            GCSettings.LargeObjectHeapCompactionMode = GCLargeObjectHeapCompactionMode.CompactOnce;
+            GC.Collect(2, GCCollectionMode.Optimized, blocking: false, compacting: true);
+        });
+    }
 
     /// <summary>
     /// Builds a crisp 7-point tapered filled arrow geometry from <paramref name="start"/> to <paramref name="end"/>.
