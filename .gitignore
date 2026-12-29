@@ -1,0 +1,52 @@
+# ==========================================
+# Private / Local-only Documents & Workspaces
+# ==========================================
+Desktop-Work-Notes-PRD*.md
+docs/private/
+*.private.md
+*.local.md
+WorkNotes/
+local-workspace/
+.env
+.env.*
+
+# ==========================================
+# .NET / C# / WPF Build Artifacts
+# ==========================================
+bin/
+obj/
+out/
+publish/
+artifacts/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+.vs/
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+
+# ==========================================
+# Node / Web / Rust (if tooling or scripts added)
+# ==========================================
+node_modules/
+dist/
+target/
+*.log
+
+# ==========================================
+# OS & Editor Temporary Files
+# ==========================================
+.DS_Store
+Thumbs.db
+Desktop.ini
+*.tmp
+*.bak
+*.swp
+*~
+.idea/
+.vscode/*
+!.vscode/extensions.json
+!.vscode/settings.json

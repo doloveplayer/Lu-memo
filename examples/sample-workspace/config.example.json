@@ -1,0 +1,46 @@
+{
+  "schema_version": 1,
+  "workspace_name": "Sample Workspace",
+  "theme": "system",
+  "dock": {
+    "edge": "right",
+    "auto_hide": true,
+    "hover_preview": false,
+    "steal_focus_on_hover": false
+  },
+  "hotkeys": {
+    "toggle_dock": "Ctrl+Alt+Space",
+    "quick_note": "Ctrl+Alt+N",
+    "toggle_overview": "Ctrl+Alt+O"
+  },
+  "projects": [
+    {
+      "id": "engineering",
+      "name": "Engineering",
+      "color": "#3B82F6",
+      "order": 1,
+      "archived": false
+    },
+    {
+      "id": "research",
+      "name": "Research",
+      "color": "#8B5CF6",
+      "order": 2,
+      "archived": false
+    },
+    {
+      "id": "operations",
+      "name": "Operations",
+      "color": "#10B981",
+      "order": 3,
+      "archived": false
+    },
+    {
+      "id": "inbox",
+      "name": "Inbox",
+      "color": "#64748B",
+      "order": 4,
+      "archived": false
+    }
+  ]
+}
