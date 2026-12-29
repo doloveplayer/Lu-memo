@@ -35,7 +35,7 @@
 
 ---
 
-## 3. 自动化单元测试与可靠性验证（13 / 13 通过）
+## 3. 自动化单元测试与可靠性验证（14 / 14 通过）
 
 运行 `dotnet test src/LuMemo.sln -c Release`：
 
@@ -51,7 +51,8 @@
 10. `WorkspaceStore_ArchiveUnarchiveRecoveryRestoreAndRetentionPruning` — 归档与恢复、删除入 `recovery/` 与恢复、超过保留天数的过期回收文件自动清理；
 11. `WorkspaceStore_ExportSingleNotePackageIncludesOnlyReferencedAssets` — 单篇便携 `.zip` 仅打包目标 Markdown 及实际引用图片，排除无关资产；
 12. `WorkspaceStore_SimulatedCrashTempFileAndRapidSavesPreserveData` — 模拟崩溃残余 `.tmp` 文件过滤与 25 次连续原子落盘零丢失验证；
-13. `MosaicPixelator_AveragesPixelsInsideRegionAndPreservesExterior` — BGRA32 真像素块马赛克算法正确均化目标区域像素且外部零污染。
+13. `MosaicPixelator_AveragesPixelsInsideRegionAndPreservesExterior` — BGRA32 真像素块马赛克算法正确均化目标区域像素且外部零污染；
+14. `StructuredBodyCodec_RoundTripsTrailingProseAfterTodosAndTable` — 待办与表格下方续写尾段正文无损读写及尾段图片引用自动顺延重编。
 
 ---
 
