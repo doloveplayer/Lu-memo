@@ -1,8 +1,10 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using LuMemo.App.Services;
 using LuMemo.Core.Models;
+using Microsoft.Win32;
 
 namespace LuMemo.App.Views;
 
@@ -25,6 +27,9 @@ public partial class SettingsWindow : Window
 
     private void LoadValues()
     {
+        WorkspacePathLabel.Text = _controller.Store.Paths.RootDirectory;
+        WorkspacePathLabel.ToolTip = _controller.Store.Paths.RootDirectory;
+
         BuildThemeButtons();
 
         AutoStartCheck.IsChecked = StartupRegistration.IsEnabled();
@@ -181,6 +186,38 @@ public partial class SettingsWindow : Window
         }
 
         DialogResult = true;
+    }
+
+    private void OpenWorkspaceButton_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkspaceInExplorer();
+
+    private void SwitchWorkspaceButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new OpenFolderDialog
+        {
+            Title = "选择新的 Lu-memo 工作区目录",
+            InitialDirectory = Directory.Exists(_controller.Store.Paths.RootDirectory)
+                ? _controller.Store.Paths.RootDirectory
+                : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments)
+        };
+
+        if (dlg.ShowDialog(this) != true || string.IsNullOrWhiteSpace(dlg.FolderName))
+            return;
+
+        string chosen = Path.GetFullPath(dlg.FolderName);
+        if (string.Equals(chosen.TrimEnd('\\'), _controller.Store.Paths.RootDirectory.TrimEnd('\\'), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (MessageBox.Show(
+            $"即将切换到以下工作区并重启 Lu-memo（原目录中的数据保持不变）：\n\n{chosen}",
+            "切换工作区",
+            MessageBoxButton.OKCancel,
+            MessageBoxImage.Question) != MessageBoxResult.OK)
+        {
+            return;
+        }
+
+        DialogResult = true;
+        _controller.SwitchWorkspaceAndRestart(chosen, isPortable: false);
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)

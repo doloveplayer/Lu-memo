@@ -4,11 +4,14 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using LuMemo.App.Services;
+using LuMemo.App.Views;
+using LuMemo.Core.Storage;
 
 namespace LuMemo.App;
 
 public partial class App : Application
 {
+    private SingleInstanceGuard? _singleInstance;
     private WorkspaceController? _controller;
 
     protected override void OnStartup(StartupEventArgs e)
@@ -16,6 +19,9 @@ public partial class App : Application
         // Avoid initializing heavy Direct3D9 GPU shader compiler DLLs (igc64/nvd3dumx)
         // for a minimalist 2D desktop sticky-note UI — dramatically cuts startup latency & RAM.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+
+        // Tray-resident app: manage lifecycle explicitly so closing FirstRunWizard or last sticky note never kills the process unexpectedly.
+        ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
         DispatcherUnhandledException += (_, args) =>
         {
@@ -63,8 +69,55 @@ public partial class App : Application
             }
         }
 
-        string workspaceDir = ResolveWorkspaceDirectory(customWorkspace);
-        _controller = new WorkspaceController(workspaceDir);
+        // Single-instance guard (skip only during isolated startup benchmarks)
+        if (!benchmarkStartup)
+        {
+            _singleInstance = new SingleInstanceGuard();
+            bool acquired = _singleInstance.TryAcquire(() =>
+            {
+                Dispatcher.BeginInvoke(() => _controller?.BringToFrontFromSecondInstance());
+            });
+            if (!acquired)
+            {
+                Shutdown(0);
+                return;
+            }
+        }
+
+        string workspaceDir;
+        bool createStarterNotes = true;
+
+        if (WorkspaceBootstrap.TryResolveExistingWorkspace(customWorkspace, out string existingDir, out _))
+        {
+            workspaceDir = existingDir;
+        }
+        else if (benchmarkStartup)
+        {
+            workspaceDir = WorkspaceBootstrap.GetDefaultCustomWorkspacePath();
+        }
+        else
+        {
+            // Clean first run: present minimalist graphical workspace selector wizard
+            ThemeManager.Apply("system");
+            var wizard = new FirstRunWizardWindow();
+            if (wizard.ShowDialog() != true || string.IsNullOrWhiteSpace(wizard.SelectedWorkspacePath))
+            {
+                Shutdown(0);
+                return;
+            }
+
+            workspaceDir = wizard.SelectedWorkspacePath;
+            createStarterNotes = wizard.CreateStarterNotes;
+            WorkspaceBootstrap.SaveSelection(workspaceDir, wizard.IsPortableSelected);
+
+            if (wizard.EnableAutoStart)
+                StartupRegistration.SetEnabled(true, workspaceDir);
+        }
+
+        _controller = new WorkspaceController(
+            workspaceDir,
+            createStarterNotes: createStarterNotes,
+            releaseSingleInstanceForRestart: () => _singleInstance?.ReleaseForRestart());
 
         if (benchmarkStartup)
         {
@@ -84,22 +137,10 @@ public partial class App : Application
         _controller.StartUi(openInitialNote: openInitialNote);
     }
 
-    private static string ResolveWorkspaceDirectory(string? cliOverride)
-    {
-        if (!string.IsNullOrWhiteSpace(cliOverride))
-            return cliOverride;
-
-        // Portable-first: if a WorkNotes directory sits next to LuMemo.exe, use it directly.
-        string portableCandidate = Path.Combine(AppContext.BaseDirectory, "WorkNotes");
-        if (Directory.Exists(portableCandidate))
-            return portableCandidate;
-
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LuMemo");
-    }
-
     protected override void OnExit(ExitEventArgs e)
     {
         _controller?.Dispose();
+        _singleInstance?.Dispose();
         base.OnExit(e);
     }
 }

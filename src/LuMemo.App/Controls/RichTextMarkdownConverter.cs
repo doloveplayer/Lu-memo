@@ -310,7 +310,8 @@ public static partial class RichTextMarkdownConverter
             {
                 string label = m.Groups["label"].Value;
                 string target = m.Groups["target"].Value;
-                bool isAssetImg = target.Contains("../assets/", StringComparison.OrdinalIgnoreCase)
+                bool isAssetImg = target.Contains("/assets/", StringComparison.OrdinalIgnoreCase)
+                                  || target.StartsWith("assets/", StringComparison.OrdinalIgnoreCase)
                                   || target.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
                                   || target.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
                                   || target.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);

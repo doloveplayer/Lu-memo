@@ -153,9 +153,9 @@ extra_nested:
         Assert.Single(matches);
         Assert.Equal("Task 057", matches[0].Title);
 
-        // Save an orphan asset and verify cleanup moves it to recovery/
-        var rel = store.SaveImageBytes([137, 80, 78, 71, 13, 10, 26, 10]);
-        Assert.StartsWith("../assets/", rel);
+        // Save an orphan asset into Drafts assets/ and verify cleanup moves it to recovery/
+        var rel = store.SaveImageBytes([137, 80, 78, 71, 13, 10, 26, 10], projectId: null);
+        Assert.StartsWith("./assets/", rel);
         int cleaned = store.CleanupUnreferencedAssetsToRecovery();
         Assert.Equal(1, cleaned);
         Assert.NotEmpty(Directory.GetFiles(store.Paths.RecoveryDirectory, "orphan-*"));
@@ -346,10 +346,13 @@ extra_nested:
     public void WorkspaceStore_ExportSingleNotePackageIncludesOnlyReferencedAssets()
     {
         using var store = new WorkspaceStore(_tempDir);
+        store.Config.Projects.Add(new ProjectConfig { Id = "research", Name = "研究", Color = "#7C3AED", Order = 1 });
+        store.SaveConfig();
+
         byte[] fakePng1 = [137, 80, 78, 71, 13, 10, 26, 10, 1];
         byte[] fakePng2 = [137, 80, 78, 71, 13, 10, 26, 10, 2];
-        string usedRel = store.SaveImageBytes(fakePng1);
-        string unusedRel = store.SaveImageBytes(fakePng2);
+        string usedRel = store.SaveImageBytes(fakePng1, projectId: "research");
+        string unusedRel = store.SaveImageBytes(fakePng2, projectId: "research");
 
         var doc = store.CreateNote("单篇导出测试", "research");
         doc.Body = $"关键结论见 [图1]({usedRel})\n\n---\n![图1]({usedRel})";
@@ -362,9 +365,9 @@ extra_nested:
         Assert.True(File.Exists(zipPath));
 
         using var zip = ZipFile.OpenRead(zipPath);
-        Assert.Contains(zip.Entries, e => e.FullName == $"notes/{doc.Id}.md");
-        Assert.Contains(zip.Entries, e => e.FullName == $"assets/{Path.GetFileName(usedRel)}");
-        Assert.DoesNotContain(zip.Entries, e => e.FullName == $"assets/{Path.GetFileName(unusedRel)}");
+        Assert.Contains(zip.Entries, e => e.FullName == $"notes/研究/{Path.GetFileName(doc.FilePath)}");
+        Assert.Contains(zip.Entries, e => e.FullName == $"notes/研究/assets/{Path.GetFileName(usedRel)}");
+        Assert.DoesNotContain(zip.Entries, e => e.FullName == $"notes/研究/assets/{Path.GetFileName(unusedRel)}");
     }
 
     [Fact]
@@ -374,7 +377,7 @@ extra_nested:
         var doc = store.CreateNote("可靠性压测", null);
 
         // Leave a simulated crashed .tmp file alongside real notes
-        File.WriteAllText(Path.Combine(store.Paths.NotesDirectory, $"{doc.Id}.md.99999.tmp"), "HALF_WRITTEN_CORRUPT");
+        File.WriteAllText(Path.Combine(Path.GetDirectoryName(doc.FilePath)!, $"{doc.Id}.md.99999.tmp"), "HALF_WRITTEN_CORRUPT");
 
         for (int i = 1; i <= 25; i++)
         {
@@ -556,7 +559,19 @@ extra_nested:
         var restoredJson = JsonDocument.Parse(RunCli("restore-snapshot", id, snapFile));
         Assert.DoesNotContain("临时试验行", restoredJson.RootElement.GetProperty("data").GetProperty("body").GetString()!);
 
-        // 6. Archive & Unarchive
+        // 6. Projects & Move across isolated group directories
+        var projJson = JsonDocument.Parse(RunCli("projects"));
+        Assert.Equal(1, projJson.RootElement.GetProperty("data").GetProperty("count").GetInt32()); // Default: Drafts only!
+
+        var moveDraftJson = JsonDocument.Parse(RunCli("move", id, "--draft"));
+        Assert.Equal("草稿", moveDraftJson.RootElement.GetProperty("data").GetProperty("folder").GetString());
+        Assert.Contains($"{Path.DirectorySeparatorChar}草稿{Path.DirectorySeparatorChar}", moveDraftJson.RootElement.GetProperty("data").GetProperty("file_path").GetString()!);
+
+        var moveResearchJson = JsonDocument.Parse(RunCli("move", id, "--project", "research"));
+        Assert.Equal("research", moveResearchJson.RootElement.GetProperty("data").GetProperty("folder").GetString());
+        Assert.Contains($"{Path.DirectorySeparatorChar}research{Path.DirectorySeparatorChar}", moveResearchJson.RootElement.GetProperty("data").GetProperty("file_path").GetString()!);
+
+        // 7. Archive & Unarchive
         RunCli("archive", id);
         var activeAfterArchive = JsonDocument.Parse(RunCli("list"));
         Assert.Equal(0, activeAfterArchive.RootElement.GetProperty("data").GetProperty("count").GetInt32());
@@ -610,6 +625,210 @@ extra_nested:
         var collision = store.SaveNote(doc);
         Assert.Equal(SaveOutcomeKind.ConflictFrozen, collision.Kind);
         Assert.Contains("外部 CLI 并发写入行", File.ReadAllText(doc.FilePath));
+    }
+
+    [Fact]
+    public void WorkspaceStore_IsolatesNotesByGroupFoldersReadableFilenamesAndRelocatesOnMoveRenameAndDelete()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+
+        // Fresh workspace defaults to Drafts ONLY (no hardcoded engineering/research/operations bloat)
+        Assert.Empty(store.Config.Projects);
+        Assert.True(Directory.Exists(Path.Combine(store.Paths.NotesDirectory, "草稿")));
+        Assert.Single(Directory.GetDirectories(store.Paths.NotesDirectory));
+
+        // User adds custom project groups on demand -> directories created immediately
+        store.Config.Projects.Add(new ProjectConfig { Id = "engineering", Name = "工程", Color = "#2563EB", Order = 1 });
+        store.Config.Projects.Add(new ProjectConfig { Id = "research", Name = "研究", Color = "#7C3AED", Order = 2 });
+        store.SaveConfig();
+
+        Assert.True(Directory.Exists(Path.Combine(store.Paths.NotesDirectory, "工程")));
+        Assert.True(Directory.Exists(Path.Combine(store.Paths.NotesDirectory, "研究")));
+
+        // Readable Chinese filenames under isolated directories + co-located per-group assets
+        var draft = store.CreateNote("临时排查记录", null);
+        Assert.StartsWith("临时排查记录-", Path.GetFileNameWithoutExtension(draft.FilePath));
+        Assert.Equal("草稿", Path.GetFileName(Path.GetDirectoryName(draft.FilePath)));
+
+        string draftShotRel = store.SaveImageBytes([137, 80, 78, 71, 13, 10, 26, 10, 7], projectId: null);
+        Assert.StartsWith("./assets/", draftShotRel);
+        string draftShotName = Path.GetFileName(draftShotRel);
+        string expectedDraftShotFull = Path.Combine(store.Paths.NotesDirectory, "草稿", "assets", draftShotName);
+        Assert.True(File.Exists(expectedDraftShotFull));
+        draft.Body = $"截图证据\n\n---\n![图1]({draftShotRel})";
+        store.SaveNote(draft);
+
+        var eng = store.CreateNote("后端接口重构", "engineering");
+        Assert.StartsWith("后端接口重构-", Path.GetFileNameWithoutExtension(eng.FilePath));
+        Assert.Equal("工程", Path.GetFileName(Path.GetDirectoryName(eng.FilePath)));
+
+        // Reassign draft -> engineering physically relocates BOTH markdown AND its unshared screenshot!
+        string oldDraftPath = draft.FilePath;
+        draft.Project = "engineering";
+        var moveRes = store.SaveNote(draft);
+        Assert.Equal(SaveOutcomeKind.Saved, moveRes.Kind);
+        Assert.False(File.Exists(oldDraftPath));
+        Assert.True(File.Exists(draft.FilePath));
+        Assert.Equal("工程", Path.GetFileName(Path.GetDirectoryName(draft.FilePath)));
+        Assert.False(File.Exists(expectedDraftShotFull));
+        Assert.True(File.Exists(Path.Combine(store.Paths.NotesDirectory, "工程", "assets", draftShotName)));
+
+        // Rename project "工程" -> "后端研发" moves folder, notes AND co-located assets seamlessly
+        var engProj = store.Config.Projects.First(p => p.Id == "engineering");
+        var movedMap = store.RenameProjectDirectory(engProj, "后端研发");
+        Assert.Equal(2, movedMap.Count);
+        Assert.False(Directory.Exists(Path.Combine(store.Paths.NotesDirectory, "工程")));
+        Assert.True(Directory.Exists(Path.Combine(store.Paths.NotesDirectory, "后端研发")));
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(store.Paths.NotesDirectory, "后端研发"), "*.md").Length);
+        Assert.True(File.Exists(Path.Combine(store.Paths.NotesDirectory, "后端研发", "assets", draftShotName)));
+
+        // Delete project "后端研发" safely relocates all notes & screenshots back to Drafts (草稿) and removes empty folder
+        var delMoved = store.DeleteProject(engProj);
+        Assert.Equal(2, delMoved.Count);
+        Assert.False(Directory.Exists(Path.Combine(store.Paths.NotesDirectory, "后端研发")));
+        Assert.Equal(2, Directory.GetFiles(Path.Combine(store.Paths.NotesDirectory, "草稿"), "*.md").Length);
+        Assert.True(File.Exists(Path.Combine(store.Paths.NotesDirectory, "草稿", "assets", draftShotName)));
+
+        // Bare Markdown file dropped directly into notes/研究/ by external Agent auto-infers project = research
+        string droppedPath = Path.Combine(store.Paths.NotesDirectory, "研究", "agent-report.md");
+        File.WriteAllText(droppedPath, "# Agent 实验总结\n\n- [ ] 待人工审核\n");
+        var loadedDropped = store.LoadNote(droppedPath);
+        Assert.NotNull(loadedDropped);
+        Assert.Equal("research", loadedDropped!.Project);
+    }
+
+    [Fact]
+    public void WorkspaceStore_WatcherDoesNotFireFalseExternalDeleteOnAtomicSaveOrRelocate()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var falseDeletes = new List<string>();
+        store.ExternalFileDeleted += (_, p) => { lock (falseDeletes) falseDeletes.Add(p); };
+        store.StartWatching();
+
+        var doc = store.CreateNote("截图保存监听测试", null);
+        for (int i = 0; i < 4; i++)
+        {
+            string rel = store.SaveImageBytes([137, 80, 78, 71, (byte)i], doc.Project);
+            doc.Body = $"第 {i} 次更新\n\n---\n![图1]({rel})";
+            store.SaveNote(doc); // Exercises File.Replace on Windows NTFS
+        }
+
+        // Also relocate from 草稿 -> 工程
+        doc.Project = "engineering";
+        store.SaveNote(doc);
+
+        Thread.Sleep(500);
+        Assert.Empty(falseDeletes);
+    }
+
+    [Fact]
+    public void WorkspaceBootstrap_HandlesFirstRunCustomPortableAndOverrideResolution()
+    {
+        string exeDir = Path.Combine(_tempDir, "app-dir");
+        string bootDir = Path.Combine(_tempDir, "localappdata");
+        string customDir = Path.Combine(_tempDir, "my-notes");
+        Directory.CreateDirectory(exeDir);
+
+        // 1. Clean first run -> returns false so desktop launches FirstRunWizardWindow
+        Assert.False(WorkspaceBootstrap.TryResolveExistingWorkspace(
+            cliOverride: null, out _, out _, envOverride: "", baseDir: exeDir, bootstrapDirOverride: bootDir));
+
+        // 2. Save custom directory selection -> persists bootstrap.json and resolves cleanly next startup
+        WorkspaceBootstrap.SaveSelection(customDir, isPortable: false, baseDir: exeDir, bootstrapDirOverride: bootDir);
+        Assert.True(Directory.Exists(customDir));
+        Assert.True(WorkspaceBootstrap.TryResolveExistingWorkspace(
+            cliOverride: null, out string resolvedCustom, out bool isPort1, envOverride: "", baseDir: exeDir, bootstrapDirOverride: bootDir));
+        Assert.Equal(Path.GetFullPath(customDir), resolvedCustom);
+        Assert.False(isPort1);
+
+        // 3. Portable WorkNotes\ in a fresh exe dir wins with zero bootstrap.json dependency
+        string usbExeDir = Path.Combine(_tempDir, "usb-dir");
+        string usbWorkNotes = Path.Combine(usbExeDir, "WorkNotes");
+        Directory.CreateDirectory(usbWorkNotes);
+        Assert.True(WorkspaceBootstrap.TryResolveExistingWorkspace(
+            cliOverride: null, out string resolvedUsb, out bool isPortUsb, envOverride: "", baseDir: usbExeDir, bootstrapDirOverride: bootDir));
+        Assert.Equal(Path.GetFullPath(usbWorkNotes), resolvedUsb);
+        Assert.True(isPortUsb);
+
+        // 4. Switching away from usbExeDir to customDir overrides ONLY usbExeDir while another portable dir still works
+        WorkspaceBootstrap.SaveSelection(customDir, isPortable: false, baseDir: usbExeDir, bootstrapDirOverride: bootDir);
+        Assert.True(WorkspaceBootstrap.TryResolveExistingWorkspace(
+            cliOverride: null, out string resolvedAfterSwitch, out bool isPortAfterSwitch, envOverride: "", baseDir: usbExeDir, bootstrapDirOverride: bootDir));
+        Assert.Equal(Path.GetFullPath(customDir), resolvedAfterSwitch);
+        Assert.False(isPortAfterSwitch);
+    }
+
+    [Fact]
+    public void WorkspaceStore_MigratesLegacyFlatNotesAndUpgradesRelativeAssetLinks()
+    {
+        // Seed a legacy flat workspace layout (v0.1–v0.3.0) with config.json BEFORE opening WorkspaceStore
+        string notesDir = Path.Combine(_tempDir, "notes");
+        string assetsDir = Path.Combine(_tempDir, "assets");
+        Directory.CreateDirectory(notesDir);
+        Directory.CreateDirectory(assetsDir);
+        File.WriteAllText(Path.Combine(_tempDir, "config.json"), """
+{
+  "schema_version": 1,
+  "projects": [
+    { "id": "engineering", "name": "工程", "color": "#2563EB", "order": 1 }
+  ]
+}
+""");
+
+        string assetFile = Path.Combine(assetsDir, "20261229-legacy.png");
+        File.WriteAllBytes(assetFile, [137, 80, 78, 71, 13, 10, 26, 10]);
+
+        string flatEng = Path.Combine(notesDir, "note-20261229-095403.md");
+        File.WriteAllText(flatEng, """
+---
+schema_version: 1
+id: note-20261229-095403
+project: engineering
+title: 历史平铺便笺
+status: in_progress
+updated_at: "2026-12-29T09:54:03+08:00"
+source: manual
+---
+
+参考截图 [图1](../assets/20261229-legacy.png)
+
+---
+![图1](../assets/20261229-legacy.png)
+""");
+
+        string flatDraft = Path.Combine(notesDir, "note-20261229-095404.md");
+        File.WriteAllText(flatDraft, """
+---
+schema_version: 1
+id: note-20261229-095404
+project: null
+title: 历史草稿
+status: in_progress
+updated_at: "2026-12-29T09:54:04+08:00"
+source: manual
+---
+
+草稿内容
+""");
+
+        using var store = new WorkspaceStore(_tempDir);
+
+        // Flat root files migrated automatically into isolated group folders
+        Assert.Empty(Directory.GetFiles(notesDir, "*.md", SearchOption.TopDirectoryOnly));
+        string migratedEng = Path.Combine(notesDir, "工程", "note-20261229-095403.md");
+        string migratedDraft = Path.Combine(notesDir, "草稿", "note-20261229-095404.md");
+        Assert.True(File.Exists(migratedEng));
+        Assert.True(File.Exists(migratedDraft));
+
+        // Legacy root assets/ migrated into group notes/工程/assets/ and links upgraded to ./assets/
+        string migratedRaw = File.ReadAllText(migratedEng);
+        string migratedAsset = Path.Combine(notesDir, "工程", "assets", "20261229-legacy.png");
+        Assert.True(File.Exists(migratedAsset));
+        Assert.False(File.Exists(assetFile));
+        Assert.Contains("[图1](./assets/20261229-legacy.png)", migratedRaw);
+        Assert.Contains("![图1](./assets/20261229-legacy.png)", migratedRaw);
+        Assert.Equal(migratedAsset, store.ResolveAssetFullPath("./assets/20261229-legacy.png", migratedEng));
+        Assert.Equal(0, store.CleanupUnreferencedAssetsToRecovery());
     }
 
     public void Dispose()

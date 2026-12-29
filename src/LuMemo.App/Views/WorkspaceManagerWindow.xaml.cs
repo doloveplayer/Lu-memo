@@ -167,6 +167,23 @@ public partial class WorkspaceManagerWindow : Window
             });
             actions.Children.Add(archBtn);
 
+            var delBtn = BuildTinyAction("删除", "删除此项目分组（组内已有便笺将安全迁回草稿区）", () =>
+            {
+                string prompt = noteCount > 0
+                    ? $"确定删除项目分组「{proj.Name}」吗？\n\n该分组下的 {noteCount} 篇便笺及截图会安全迁移回「草稿区」，不会丢失数据。"
+                    : $"确定删除空项目分组「{proj.Name}」吗？";
+                if (MessageBox.Show(prompt, "删除项目分组", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                    return;
+
+                _controller.DeleteProject(proj);
+                StatusFooterText.Text = noteCount > 0
+                    ? $"已删除分组「{proj.Name}」，{noteCount} 篇便笺已安全迁回草稿区"
+                    : $"已删除分组「{proj.Name}」";
+                RefreshProjects();
+            });
+            delBtn.Foreground = RichTextMarkdownConverter.BrushFromHex("#DC2626");
+            actions.Children.Add(delBtn);
+
             row.Children.Add(actions);
 
             var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -223,8 +240,9 @@ public partial class WorkspaceManagerWindow : Window
         string trimmed = newName.Trim();
         if (string.IsNullOrEmpty(trimmed) || trimmed == proj.Name)
             return;
-        proj.Name = trimmed;
-        SaveProjectsAndRefresh($"已重命名为「{trimmed}」");
+        _controller.RenameProject(proj, trimmed);
+        StatusFooterText.Text = $"已重命名为「{trimmed}」（目录已同步迁移）";
+        RefreshProjects();
     }
 
     private void MoveProject(ProjectConfig proj, int delta)

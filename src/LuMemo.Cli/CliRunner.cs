@@ -14,7 +14,7 @@ namespace LuMemo.Cli;
 /// </summary>
 public static class CliRunner
 {
-    public const string Version = "0.3.0";
+    public const string Version = "0.3.1";
 
     private static readonly JsonSerializerOptions PrettyJson = new()
     {
@@ -52,7 +52,7 @@ public static class CliRunner
                 case "--compact":
                     compact = true;
                     break;
-                case "--drafts" or "--overdue" or "--archived" or "--clear":
+                case "--drafts" or "--draft" or "--overdue" or "--archived" or "--clear":
                     options[a[2..]] = "true";
                     break;
                 case "--version" or "-v":
@@ -92,12 +92,14 @@ public static class CliRunner
             using var store = new WorkspaceStore(workspacePath);
             return command switch
             {
+                "projects" => RunProjects(store, stdout, compact),
                 "list" => RunList(store, options, stdout, compact),
                 "search" => RunSearch(store, positional, options, stdout, compact),
                 "show" => RunShow(store, positional, stdout, compact),
                 "create" => RunCreate(store, options, sourceTag, stdout, compact),
                 "append" => RunAppend(store, positional, options, sourceTag, stdout, compact),
                 "status" => RunStatus(store, positional, options, sourceTag, stdout, compact),
+                "move" => RunMove(store, positional, options, sourceTag, stdout, compact),
                 "remind" => RunRemind(store, positional, options, sourceTag, stdout, compact),
                 "archive" => RunArchive(store, positional, stdout, compact),
                 "unarchive" => RunUnarchive(store, positional, stdout, compact),
@@ -112,6 +114,66 @@ public static class CliRunner
             stderr.WriteLine(ex.Message);
             return WriteError(stdout, compact, ex.Message, 1);
         }
+    }
+
+    private static int RunProjects(WorkspaceStore store, TextWriter stdout, bool compact)
+    {
+        var activeNotes = store.LoadAllActiveNotes();
+        var groups = new List<object>
+        {
+            new
+            {
+                id = (string?)null,
+                name = WorkspaceStore.DraftsFolderName,
+                folder = WorkspaceStore.DraftsFolderName,
+                directory = store.GetNotesDirectoryForProject(null),
+                is_drafts = true,
+                archived = false,
+                note_count = activeNotes.Count(n => n.IsDraft)
+            }
+        };
+
+        foreach (var p in store.Config.Projects.OrderBy(p => p.Order))
+        {
+            string folder = store.ResolveGroupFolderName(p.Id);
+            groups.Add(new
+            {
+                id = (string?)p.Id,
+                name = p.Name,
+                folder,
+                directory = Path.Combine(store.Paths.NotesDirectory, folder),
+                is_drafts = false,
+                archived = p.Archived,
+                note_count = activeNotes.Count(n => string.Equals(n.Project, p.Id, StringComparison.OrdinalIgnoreCase))
+            });
+        }
+
+        WriteOk(stdout, compact, "projects", store.Paths.RootDirectory, new { count = groups.Count, groups });
+        return 0;
+    }
+
+    private static int RunMove(WorkspaceStore store, List<string> pos, Dictionary<string, string?> opts, string sourceTag, TextWriter stdout, bool compact)
+    {
+        if (pos.Count < 2)
+            return WriteError(stdout, compact, "Usage: lumemo move <note-id> [--project <id> | --draft]", 1);
+
+        var doc = FindNoteByIdOrPrefix(store.LoadAllActiveNotes(), pos[1]);
+        if (doc == null)
+            return WriteError(stdout, compact, $"Active note not found: {pos[1]}", 1);
+
+        bool toDraft = opts.ContainsKey("draft") || opts.ContainsKey("drafts");
+        string? targetProj = opts.GetValueOrDefault("project");
+        if (!toDraft && string.IsNullOrWhiteSpace(targetProj))
+            return WriteError(stdout, compact, "Specify --project <id> or --draft.", 1);
+
+        doc.Project = toDraft ? null : targetProj!.Trim();
+        doc.Source = sourceTag;
+        var outcome = store.SaveNote(doc);
+        if (outcome.Kind == SaveOutcomeKind.ConflictFrozen)
+            return WriteError(stdout, compact, outcome.Message ?? "Conflict detected.", 2);
+
+        WriteOk(stdout, compact, "move", store.Paths.RootDirectory, ToSummaryDto(store, outcome.Document));
+        return 0;
     }
 
     private static int RunList(WorkspaceStore store, Dictionary<string, string?> opts, TextWriter stdout, bool compact)
@@ -423,6 +485,7 @@ public static class CliRunner
             id = n.Id,
             title = n.Title,
             project = n.Project,
+            folder = store.ResolveGroupFolderName(n.Project),
             is_draft = n.IsDraft,
             status = n.StatusKey,
             status_label = st.DisplayName,
@@ -450,6 +513,7 @@ public static class CliRunner
             id = n.Id,
             title = n.Title,
             project = n.Project,
+            folder = store.ResolveGroupFolderName(n.Project),
             is_draft = n.IsDraft,
             status = n.StatusKey,
             status_label = st.DisplayName,
@@ -473,18 +537,10 @@ public static class CliRunner
 
     private static string ResolveWorkspacePath(string? cliOverride)
     {
-        if (!string.IsNullOrWhiteSpace(cliOverride))
-            return cliOverride;
+        if (WorkspaceBootstrap.TryResolveExistingWorkspace(cliOverride, out string resolved, out _))
+            return resolved;
 
-        var envWs = Environment.GetEnvironmentVariable("LUMEMO_WORKSPACE");
-        if (!string.IsNullOrWhiteSpace(envWs))
-            return envWs;
-
-        string portable = Path.Combine(AppContext.BaseDirectory, "WorkNotes");
-        if (Directory.Exists(portable))
-            return portable;
-
-        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LuMemo");
+        return WorkspaceBootstrap.GetDefaultCustomWorkspacePath();
     }
 
     private static void WriteHelp(TextWriter stdout, bool compact)
@@ -495,12 +551,14 @@ public static class CliRunner
             usage = "lumemo <command> [args] [--workspace <dir>] [--source <tag>] [--compact]",
             commands = new[]
             {
+                "projects",
                 "list [--project <id>] [--drafts] [--status <key>] [--overdue] [--archived]",
                 "search <query> [--filter actionable|waiting|review|drafts]",
                 "show <id>",
                 "create --title <title> [--project <id>] [--status <key>] [--next <text>] [--blocked <text>] [--assignee <name>] [--body <text>]",
                 "append <id> [--text <line>] [--todo <item>]",
                 "status <id> <status-key> [--next <text>] [--blocked <text>] [--assignee <name>]",
+                "move <id> [--project <id> | --draft]",
                 "remind <id> [--at <iso|15m|1h|24h>] [--repeat daily|weekdays|weekly] [--note <text>] [--clear]",
                 "archive <id>",
                 "unarchive <id>",

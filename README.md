@@ -17,10 +17,10 @@ Lu-memo **不是**重型项目管理系统，也不是庞大知识库，它只�
 
 ## 核心特性与设计原则
 
-- **极致轻量与绿色便携**  
-  面向 Windows 10/11 x64 原生架构，首版主打绿色便携版 `.zip`（解压即用、全相对路径，拷入 U 盘或同步盘无缝迁移）；无后台 AI 常驻、无账号、无遥测、无强制云端依赖。
-- **草稿区 + 项目区双轨**  
-  随时按快捷键随手记自由草稿（无需强制选项目，默认折叠断点头保持极简手感），需要时一键绑定到任意自定义项目；所有活跃便笺扁平存储在 `notes/` 下，切换归属永不断链。
+- **极致轻量与单文件绿色便携**  
+  面向 Windows 10/11 x64 原生架构，提供**单文件绿色便携版**（解压后仅 `LuMemo.exe` + `lumemo-cli.exe`，GitHub Release 提供免装运行时的独立版 `.zip`）；内置**首次启动图形化工作区向导**（自选本机目录或一键便携模式，设置内可随时切换）、**单实例防双开自动唤起**与专属应用图标；无后台 AI 常驻、无账号、无遥测、无强制云端依赖。
+- **草稿区 + 项目区目录级隔离**  
+  随时按快捷键随手记自由草稿（无需强制选项目），需要时一键切换归属项目；底层按 `notes/草稿/`、`notes/<项目名>/`（含各自专属 `assets/` 截图目录）自包含隔离并采用可读中文文件名，方便人工整理与本地 Agent 分目录接入，切换归属或重命名项目时自动同步迁移文件与截图且 `./assets/` 永不断链。
 - **可自由拖动的边缘收纳 + 「抽屉 + 图钉」悬浮窗与状态色折叠胶囊**  
   收纳条默认贴屏幕右侧中段并支持自由拖动至任意边缘，默认点击/快捷键唤出（可选 300ms 悬停不抢焦点）；未钉住便笺切换自动收起，点击 `📌` 可多张并列常驻桌面，折叠后向左上角收缩为随状态颜色自然染色的圆润胶囊（`● 标题 · 状态`，单击展开、拖动移动）。
 - **零 Markdown 负担的极简编辑 + 内置连续截图与二次标注**  
@@ -44,18 +44,15 @@ Lu-memo **不是**重型项目管理系统，也不是庞大知识库，它只�
 # 1. 运行核心单元测试（含未知字段保真、冲突阻塞、CLI 全链路、快照、100 便笺 / 1000 待办压测）
 dotnet test src/LuMemo.sln -c Release
 
-# 2. 发布绿色便携版（桌面端 LuMemo.exe + CLI lumemo-cli.exe，开启 ReadyToRun）
-dotnet publish src/LuMemo.App/LuMemo.App.csproj -c Release -r win-x64 --no-self-contained -p:PublishReadyToRun=true -o publish/app-win-x64
-dotnet publish src/LuMemo.Cli/LuMemo.Cli.csproj -c Release -r win-x64 --no-self-contained -p:PublishReadyToRun=true -o publish/cli-win-x64
-New-Item -ItemType Directory -Force -Path publish/portable-win-x64 | Out-Null
-Copy-Item publish/app-win-x64/*, publish/cli-win-x64/* publish/portable-win-x64/ -Force
+# 2. 一键构建单文件绿色便携版（Standalone 免环境独立版 / Lite 轻量版）
+.\scripts\build-release.ps1 -Mode All
 
-# 3. 启动桌面应用 & 使用本地 JSON CLI
-.\publish\portable-win-x64\LuMemo.exe --workspace .\local-workspace
-.\publish\portable-win-x64\lumemo-cli.exe list --workspace .\local-workspace
+# 3. 双击或命令行启动桌面应用（首次启动自动弹出图形化工作区选择向导）
+.\publish\LuMemo-win-x64-standalone\LuMemo.exe
+.\publish\LuMemo-win-x64-standalone\lumemo-cli.exe projects
 
 # 4. 运行本机大规模与内存回落基准脚本（6 便笺 / 100 便笺 / 20 截图回落 / CLI 检索）
-.\scripts\benchmark-phase3.ps1
+.\scripts\benchmark-phase3.ps1 -ExePath .\publish\LuMemo-win-x64-standalone\LuMemo.exe -CliPath .\publish\LuMemo-win-x64-standalone\lumemo-cli.exe
 ```
 
 默认全局快捷键（均可在「设置」界面图形化自定义并实时检测冲突）：

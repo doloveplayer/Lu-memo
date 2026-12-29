@@ -40,6 +40,7 @@ public partial class EdgeDockWindow : Window
         };
 
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: true);
+        ExpandedDock.ContextMenu = BuildDockContextMenu();
         Loaded += (_, _) =>
         {
             RefreshTabs();
@@ -79,31 +80,34 @@ public partial class EdgeDockWindow : Window
         var drafts = _controller.GetNotesForGroup(null);
         bool draftsUnread = drafts.Any(n => n.HasExternalUpdate);
         int draftsOverdue = drafts.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= DateTimeOffset.Now);
+        var lastNote = _controller.Config.LastActiveNoteId != null
+            ? _controller.FindNote(_controller.Config.LastActiveNoteId)
+            : null;
+        bool draftsActive = lastNote != null && lastNote.IsDraft;
+
         TabsPanel.Children.Add(BuildDockButton(
             label: "草稿",
-            isActive: false,
+            isActive: draftsActive,
             hasUnread: draftsUnread,
             overdueCount: draftsOverdue,
             onClick: () => _controller.OpenGroup(null),
             tooltip: $"草稿区 ({drafts.Count})"));
 
-        // Divider
-        TabsPanel.Children.Add(new Border
-        {
-            Height = 1,
-            Margin = new Thickness(8, 5, 8, 5),
-            Background = ThemeManager.GetBrush("BorderDefault", "#E2E8F0")
-        });
-
-        // 3. Configured project tabs
+        // 3. Configured project tabs (omit divider when only Drafts is enabled)
         var activeProjects = _controller.Config.Projects
             .Where(p => !p.Archived)
             .OrderBy(p => p.Order)
             .ToList();
 
-        var lastNote = _controller.Config.LastActiveNoteId != null
-            ? _controller.FindNote(_controller.Config.LastActiveNoteId)
-            : null;
+        if (activeProjects.Count > 0)
+        {
+            TabsPanel.Children.Add(new Border
+            {
+                Height = 1,
+                Margin = new Thickness(8, 5, 8, 5),
+                Background = ThemeManager.GetBrush("BorderDefault", "#E2E8F0")
+            });
+        }
 
         foreach (var proj in activeProjects)
         {
@@ -240,6 +244,31 @@ public partial class EdgeDockWindow : Window
 
     private void QuickDraftButton_Click(object sender, RoutedEventArgs e) =>
         _controller.CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
+
+    private ContextMenu BuildDockContextMenu()
+    {
+        var menu = new ContextMenu();
+
+        var newDraft = new MenuItem { Header = "+ 新建快速草稿" };
+        newDraft.Click += (_, _) => _controller.CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
+        menu.Items.Add(newDraft);
+
+        var manageProj = new MenuItem { Header = "🗂 新增 / 管理项目分组..." };
+        manageProj.Click += (_, _) => _controller.OpenWorkspaceManager(0);
+        menu.Items.Add(manageProj);
+
+        menu.Items.Add(new Separator());
+
+        var settings = new MenuItem { Header = "⚙ 设置（主题 / 快捷键 / 工作区）..." };
+        settings.Click += (_, _) => _controller.OpenSettingsWindow();
+        menu.Items.Add(settings);
+
+        var openFolder = new MenuItem { Header = "📁 打开本地工作区目录" };
+        openFolder.Click += (_, _) => _controller.OpenWorkspaceInExplorer();
+        menu.Items.Add(openFolder);
+
+        return menu;
+    }
 
     private void DragGrip_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
     {

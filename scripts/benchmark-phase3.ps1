@@ -126,7 +126,8 @@ Write-Output ""
 
 # --- 3. 20-Screenshot Open -> Folded / Closed Memory Dropback ---
 Add-Type -AssemblyName System.Drawing
-$assetsDir = Join-Path $ws6 "assets"
+$galDir = Join-Path (Join-Path $ws6 "notes") "草稿"
+$assetsDir = Join-Path $galDir "assets"
 New-Item -ItemType Directory -Force -Path $assetsDir | Out-Null
 $imgLines = New-Object System.Collections.Generic.List[string]
 for ($k = 1; $k -le 20; $k++) {
@@ -137,14 +138,14 @@ for ($k = 1; $k -le 20; $k++) {
     $fname = ("20261229-p3-{0:D2}.png" -f $k)
     $bmp.Save((Join-Path $assetsDir $fname), [System.Drawing.Imaging.ImageFormat]::Png)
     $bmp.Dispose()
-    $imgLines.Add("![图$k](../assets/$fname)")
+    $imgLines.Add("![图$k](./assets/$fname)")
 }
-$galPath = Join-Path (Join-Path $ws6 "notes") "gallery-20-p3.md"
+$galPath = Join-Path $galDir "gallery-20-p3.md"
 $galMd = @"
 ---
 schema_version: 1
 id: gallery-20-p3
-project: engineering
+project: null
 title: 20张截图异步图库压测
 status: in_progress
 updated_at: "2026-12-29T23:59:59+08:00"

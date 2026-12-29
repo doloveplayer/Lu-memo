@@ -23,12 +23,7 @@ public sealed class WorkspaceConfig
     public RecoveryConfig Recovery { get; set; } = new();
 
     [JsonPropertyName("projects")]
-    public List<ProjectConfig> Projects { get; set; } =
-    [
-        new ProjectConfig { Id = "engineering", Name = "工程", Color = "#2563EB", Order = 1 },
-        new ProjectConfig { Id = "research", Name = "研究", Color = "#7C3AED", Order = 2 },
-        new ProjectConfig { Id = "operations", Name = "运维", Color = "#10B981", Order = 3 }
-    ];
+    public List<ProjectConfig> Projects { get; set; } = [];
 
     [JsonPropertyName("custom_statuses")]
     public List<CustomStatusConfig> CustomStatuses { get; set; } = [];

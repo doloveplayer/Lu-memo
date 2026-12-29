@@ -35,7 +35,15 @@ public sealed record NoteSnapshotInfo(
 
 public sealed class WorkspaceStore : IDisposable
 {
+    public const string DraftsFolderName = "草稿";
+
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly HashSet<string> ReservedWindowsNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL",
+        "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9"
+    };
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
@@ -44,6 +52,8 @@ public sealed class WorkspaceStore : IDisposable
     };
 
     private readonly ConcurrentDictionary<string, (string Sha256, DateTimeOffset WrittenAt)> _recentSelfWrites =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _recentSelfDeletes =
         new(StringComparer.OrdinalIgnoreCase);
 
     private FileSystemWatcher? _watcher;
@@ -55,6 +65,9 @@ public sealed class WorkspaceStore : IDisposable
         Paths = new WorkspacePaths(rootDirectory);
         Paths.EnsureCreated();
         Config = LoadOrCreateConfig();
+        EnsureGroupDirectoriesCreated();
+        MigrateFlatNotesToGroupDirectories();
+        MigrateLegacyRootAssetsToGroupFolders();
     }
 
     public WorkspacePaths Paths { get; }
@@ -95,18 +108,195 @@ public sealed class WorkspaceStore : IDisposable
         Paths.EnsureCreated();
         var json = JsonSerializer.Serialize(Config, JsonOptions);
         AtomicWriteText(Paths.ConfigFilePath, json);
+        EnsureGroupDirectoriesCreated();
+    }
+
+    public string ResolveGroupFolderName(string? projectId)
+    {
+        if (string.IsNullOrWhiteSpace(projectId))
+            return DraftsFolderName;
+
+        var proj = Config.Projects.FirstOrDefault(p => p.Id.Equals(projectId, StringComparison.OrdinalIgnoreCase));
+        if (proj != null)
+        {
+            string baseFolder = SanitizePathSegment(proj.Name, SanitizePathSegment(proj.Id, "项目", 40), 40);
+            if (baseFolder.Equals(DraftsFolderName, StringComparison.OrdinalIgnoreCase))
+                baseFolder = $"{baseFolder}-{SanitizePathSegment(proj.Id, "p", 16)}";
+
+            bool collides = Config.Projects.Any(other =>
+                !ReferenceEquals(other, proj) &&
+                !other.Id.Equals(proj.Id, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(
+                    SanitizePathSegment(other.Name, SanitizePathSegment(other.Id, "项目", 40), 40),
+                    baseFolder,
+                    StringComparison.OrdinalIgnoreCase));
+
+            return collides ? $"{baseFolder}-{SanitizePathSegment(proj.Id, "p", 16)}" : baseFolder;
+        }
+
+        string fallback = SanitizePathSegment(projectId, "项目", 40);
+        return fallback.Equals(DraftsFolderName, StringComparison.OrdinalIgnoreCase)
+            ? $"{fallback}-project"
+            : fallback;
+    }
+
+    public string GetNotesDirectoryForProject(string? projectId)
+    {
+        string dir = Path.Combine(Paths.NotesDirectory, ResolveGroupFolderName(projectId));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public string GetArchiveDirectoryForProject(string? projectId)
+    {
+        string dir = Path.Combine(Paths.ArchiveDirectory, ResolveGroupFolderName(projectId));
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public void EnsureGroupDirectoriesCreated()
+    {
+        Paths.EnsureCreated();
+        Directory.CreateDirectory(Path.Combine(Paths.NotesDirectory, DraftsFolderName));
+        foreach (var proj in Config.Projects)
+        {
+            if (!proj.Archived)
+                Directory.CreateDirectory(Path.Combine(Paths.NotesDirectory, ResolveGroupFolderName(proj.Id)));
+        }
+    }
+
+    public string? InferProjectIdFromDirectory(string filePath)
+    {
+        if (!IsPathUnderDirectory(filePath, Paths.NotesDirectory))
+            return null;
+
+        string relative = Path.GetRelativePath(Paths.NotesDirectory, Path.GetFullPath(filePath));
+        int sep = relative.IndexOfAny([Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar]);
+        if (sep <= 0)
+            return null;
+
+        string folder = relative[..sep].Trim();
+        if (folder.Equals(DraftsFolderName, StringComparison.OrdinalIgnoreCase) ||
+            folder.Equals("drafts", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var matched = Config.Projects.FirstOrDefault(p =>
+            ResolveGroupFolderName(p.Id).Equals(folder, StringComparison.OrdinalIgnoreCase)
+            || p.Name.Equals(folder, StringComparison.OrdinalIgnoreCase)
+            || p.Id.Equals(folder, StringComparison.OrdinalIgnoreCase));
+
+        return matched != null ? matched.Id : folder;
+    }
+
+    public Dictionary<string, string> RenameProjectDirectory(ProjectConfig project, string newName)
+    {
+        var movedMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string trimmed = newName.Trim();
+        if (string.IsNullOrEmpty(trimmed) || string.Equals(project.Name, trimmed, StringComparison.Ordinal))
+            return movedMap;
+
+        string oldFolder = ResolveGroupFolderName(project.Id);
+        project.Name = trimmed;
+        string newFolder = ResolveGroupFolderName(project.Id);
+
+        SaveConfig();
+
+        if (string.Equals(oldFolder, newFolder, StringComparison.OrdinalIgnoreCase))
+            return movedMap;
+
+        MoveMarkdownDirectoryContents(
+            Path.Combine(Paths.NotesDirectory, oldFolder),
+            Path.Combine(Paths.NotesDirectory, newFolder),
+            trackWatcherSelfOps: true,
+            movedMap);
+
+        MoveMarkdownDirectoryContents(
+            Path.Combine(Paths.ArchiveDirectory, oldFolder),
+            Path.Combine(Paths.ArchiveDirectory, newFolder),
+            trackWatcherSelfOps: false,
+            movedMap: null);
+
+        return movedMap;
+    }
+
+    /// <summary>
+    /// Removes a project group from config and safely relocates all its active & archived notes
+    /// (along with co-located screenshots) back into Drafts (草稿) so zero user data is ever lost.
+    /// </summary>
+    public Dictionary<string, string> DeleteProject(ProjectConfig project)
+    {
+        var movedMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        string oldFolder = ResolveGroupFolderName(project.Id);
+
+        Config.Projects.RemoveAll(p => p.Id.Equals(project.Id, StringComparison.OrdinalIgnoreCase));
+        SaveConfig();
+
+        // Relocate active notes of this project back to Drafts (project: null)
+        foreach (var note in LoadAllActiveNotes())
+        {
+            if (!string.Equals(note.Project, project.Id, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string oldPath = note.FilePath;
+            note.Project = null;
+            var outcome = SaveNote(note, updateTimestamp: false);
+            if (!string.Equals(oldPath, outcome.Document.FilePath, StringComparison.OrdinalIgnoreCase))
+                movedMap[oldPath] = outcome.Document.FilePath;
+        }
+
+        // Relocate archived notes of this project back to archive/草稿/
+        foreach (var arch in LoadArchivedNotes())
+        {
+            if (!string.Equals(arch.Project, project.Id, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string oldArchPath = arch.FilePath;
+            string oldArchDir = Path.GetDirectoryName(Path.GetFullPath(oldArchPath))!;
+            string draftsArchDir = GetArchiveDirectoryForProject(null);
+
+            arch.Project = null;
+            string serialized = FrontMatterCodec.Serialize(arch);
+            string destPath = Path.Combine(draftsArchDir, Path.GetFileName(oldArchPath));
+            int suffix = 1;
+            while (File.Exists(destPath) && !string.Equals(destPath, oldArchPath, StringComparison.OrdinalIgnoreCase))
+                destPath = Path.Combine(draftsArchDir, $"{Path.GetFileNameWithoutExtension(oldArchPath)}-{suffix++}.md");
+
+            RelocateReferencedAssets(arch.Body, oldArchPath, oldArchDir, draftsArchDir);
+            AtomicWriteText(destPath, serialized);
+            if (!string.Equals(oldArchPath, destPath, StringComparison.OrdinalIgnoreCase) && File.Exists(oldArchPath))
+                try { File.Delete(oldArchPath); } catch { }
+        }
+
+        // Clean up empty old project folders (never delete if user placed extra custom files inside)
+        foreach (var dir in new[] { Path.Combine(Paths.NotesDirectory, oldFolder), Path.Combine(Paths.ArchiveDirectory, oldFolder) })
+        {
+            try
+            {
+                string subAssets = Path.Combine(dir, "assets");
+                if (Directory.Exists(subAssets) && !Directory.EnumerateFileSystemEntries(subAssets).Any())
+                    Directory.Delete(subAssets, recursive: false);
+                if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+                    Directory.Delete(dir, recursive: false);
+            }
+            catch { }
+        }
+
+        return movedMap;
     }
 
     public List<NoteDocument> LoadAllActiveNotes()
     {
         Paths.EnsureCreated();
         var results = new List<NoteDocument>();
-        foreach (var file in Directory.EnumerateFiles(Paths.NotesDirectory, "*.md", SearchOption.TopDirectoryOnly))
+        foreach (var file in Directory.EnumerateFiles(Paths.NotesDirectory, "*.md", SearchOption.AllDirectories))
         {
             try
             {
-                var raw = ReadAllTextShared(file);
-                results.Add(FrontMatterCodec.Parse(raw, file));
+                var parsed = LoadNote(file);
+                if (parsed != null)
+                    results.Add(parsed);
             }
             catch
             {
@@ -123,20 +313,28 @@ public sealed class WorkspaceStore : IDisposable
         if (!File.Exists(filePath))
             return null;
         var raw = ReadAllTextShared(filePath);
-        return FrontMatterCodec.Parse(raw, filePath);
+        var doc = FrontMatterCodec.Parse(raw, filePath);
+
+        // If an external tool/Agent dropped a note without explicit `project:` into a group folder, infer group from folder name
+        if (!HasExplicitProjectField(doc) && IsPathUnderDirectory(filePath, Paths.NotesDirectory))
+            doc.Project = InferProjectIdFromDirectory(filePath);
+
+        return doc;
     }
 
     public NoteDocument CreateNote(string title, string? projectId = null, bool withCheckpointSkeleton = false)
     {
-        Paths.EnsureCreated();
-        string slug = SanitizeId(title);
+        EnsureGroupDirectoriesCreated();
+        string cleanTitle = string.IsNullOrWhiteSpace(title) ? "快速草稿" : title.Trim();
+        string slug = SanitizeId(cleanTitle);
+        string targetDir = GetNotesDirectoryForProject(projectId);
         string uniqueId = $"{slug}-{DateTime.Now:yyyyMMdd-HHmmss}";
-        string filePath = Path.Combine(Paths.NotesDirectory, $"{uniqueId}.md");
+        string filePath = Path.Combine(targetDir, $"{uniqueId}.md");
         int counter = 1;
-        while (File.Exists(filePath))
+        while (File.Exists(filePath) || NoteFileNameExistsAnywhere($"{uniqueId}.md"))
         {
             uniqueId = $"{slug}-{DateTime.Now:yyyyMMdd-HHmmss}-{counter++}";
-            filePath = Path.Combine(Paths.NotesDirectory, $"{uniqueId}.md");
+            filePath = Path.Combine(targetDir, $"{uniqueId}.md");
         }
 
         string body = withCheckpointSkeleton
@@ -148,7 +346,7 @@ public sealed class WorkspaceStore : IDisposable
             SchemaVersion = 1,
             Id = uniqueId,
             Project = string.IsNullOrWhiteSpace(projectId) ? null : projectId,
-            Title = string.IsNullOrWhiteSpace(title) ? "快速草稿" : title.Trim(),
+            Title = cleanTitle,
             Status = NoteStatus.InProgress,
             UpdatedAt = DateTimeOffset.Now,
             Source = "manual",
@@ -165,12 +363,13 @@ public sealed class WorkspaceStore : IDisposable
     /// Saves a note atomically with optimistic SHA-256 verification.
     /// Attempts clean non-overlapping field/body merge if disk changed;
     /// freezes auto-save without overwriting on genuine conflict.
+    /// Automatically relocates active notes across group directories when Project changes.
     /// </summary>
     public SaveOutcome SaveNote(NoteDocument doc, bool updateTimestamp = true)
     {
-        Paths.EnsureCreated();
+        EnsureGroupDirectoriesCreated();
         if (string.IsNullOrWhiteSpace(doc.FilePath))
-            doc.FilePath = Path.Combine(Paths.NotesDirectory, $"{doc.Id}.md");
+            doc.FilePath = Path.Combine(GetNotesDirectoryForProject(doc.Project), $"{doc.Id}.md");
 
         if (doc.IsConflictFrozen)
             return new SaveOutcome(SaveOutcomeKind.ConflictFrozen, doc, "当前便笺处于冲突暂停状态，等待用户确认。");
@@ -188,7 +387,7 @@ public sealed class WorkspaceStore : IDisposable
                     if (updateTimestamp)
                         mergedDoc.UpdatedAt = DateTimeOffset.Now;
                     string mergedText = FrontMatterCodec.Serialize(mergedDoc);
-                    WriteAndTrack(mergedDoc, mergedText);
+                    WriteAndRelocateIfNeeded(mergedDoc, mergedText);
                     return new SaveOutcome(SaveOutcomeKind.MergedAndSaved, mergedDoc, "已自动合并无冲突的外部更新。");
                 }
 
@@ -203,7 +402,7 @@ public sealed class WorkspaceStore : IDisposable
             doc.UpdatedAt = DateTimeOffset.Now;
 
         string serialized = FrontMatterCodec.Serialize(doc);
-        WriteAndTrack(doc, serialized);
+        WriteAndRelocateIfNeeded(doc, serialized);
         return new SaveOutcome(SaveOutcomeKind.Saved, doc);
     }
 
@@ -218,7 +417,7 @@ public sealed class WorkspaceStore : IDisposable
         doc.UpdatedAt = DateTimeOffset.Now;
 
         string serialized = FrontMatterCodec.Serialize(doc);
-        WriteAndTrack(doc, serialized);
+        WriteAndRelocateIfNeeded(doc, serialized);
         return doc;
     }
 
@@ -235,31 +434,87 @@ public sealed class WorkspaceStore : IDisposable
         return fresh;
     }
 
-    public string SaveImageBytes(byte[] pngBytes, string extension = ".png")
+    public string GetAssetsDirectoryForProject(string? projectId)
     {
-        Paths.EnsureCreated();
+        string dir = Path.Combine(GetNotesDirectoryForProject(projectId), "assets");
+        Directory.CreateDirectory(dir);
+        return dir;
+    }
+
+    public string SaveImageBytes(byte[] pngBytes, string? projectId = null, string extension = ".png")
+    {
+        string assetsDir = GetAssetsDirectoryForProject(projectId);
         string hashHex = Convert.ToHexString(SHA256.HashData(pngBytes))[..6].ToLowerInvariant();
         string fileName = $"{DateTime.Now:yyyyMMdd-HHmmss}-{hashHex}{extension}";
-        string destPath = Path.Combine(Paths.AssetsDirectory, fileName);
+        string destPath = Path.Combine(assetsDir, fileName);
 
         int suffix = 1;
         while (File.Exists(destPath))
         {
             fileName = $"{DateTime.Now:yyyyMMdd-HHmmss}-{hashHex}-{suffix++}{extension}";
-            destPath = Path.Combine(Paths.AssetsDirectory, fileName);
+            destPath = Path.Combine(assetsDir, fileName);
         }
 
         string tmpPath = $"{destPath}.{Environment.ProcessId}.tmp";
         File.WriteAllBytes(tmpPath, pngBytes);
         File.Move(tmpPath, destPath, overwrite: true);
 
-        return $"../assets/{fileName}";
+        // Co-located inside notes/<group>/assets/<file> -> clean self-contained ./assets/<file>
+        return $"./assets/{fileName}";
     }
 
-    public string ResolveAssetFullPath(string relativePath)
+    public string ResolveAssetFullPath(string relativePath, string? noteFilePath = null)
     {
-        string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar);
-        return Path.GetFullPath(Path.Combine(Paths.NotesDirectory, normalized));
+        string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar).Trim();
+        if (Path.IsPathRooted(normalized))
+            return Path.GetFullPath(normalized);
+
+        if (!string.IsNullOrWhiteSpace(noteFilePath))
+        {
+            string? noteDir = Path.GetDirectoryName(Path.GetFullPath(noteFilePath));
+            if (!string.IsNullOrEmpty(noteDir))
+            {
+                string fromNote = Path.GetFullPath(Path.Combine(noteDir, normalized));
+                if (File.Exists(fromNote))
+                    return fromNote;
+            }
+        }
+
+        string fromNotesRoot = Path.GetFullPath(Path.Combine(Paths.NotesDirectory, normalized));
+        if (File.Exists(fromNotesRoot))
+            return fromNotesRoot;
+
+        string fromWorkspaceRoot = Path.GetFullPath(Path.Combine(Paths.RootDirectory, normalized));
+        if (File.Exists(fromWorkspaceRoot))
+            return fromWorkspaceRoot;
+
+        // Fallback: check legacy workspace root assets/ or sibling group assets/ by filename
+        if (normalized.Contains($"assets{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase)
+            || normalized.StartsWith("assets", StringComparison.OrdinalIgnoreCase))
+        {
+            string fileName = Path.GetFileName(normalized);
+            if (!string.IsNullOrEmpty(fileName))
+            {
+                string rootAsset = Path.Combine(Paths.AssetsDirectory, fileName);
+                if (File.Exists(rootAsset))
+                    return rootAsset;
+
+                if (!string.IsNullOrWhiteSpace(noteFilePath))
+                {
+                    string? noteDir = Path.GetDirectoryName(Path.GetFullPath(noteFilePath));
+                    if (!string.IsNullOrEmpty(noteDir))
+                    {
+                        string localAsset = Path.Combine(noteDir, "assets", fileName);
+                        if (File.Exists(localAsset))
+                            return localAsset;
+                    }
+                }
+
+                return rootAsset;
+            }
+        }
+
+        return fromNotesRoot;
     }
 
     public void ArchiveNote(NoteDocument doc)
@@ -268,8 +523,13 @@ public sealed class WorkspaceStore : IDisposable
         if (!File.Exists(doc.FilePath))
             return;
 
-        string dest = Path.Combine(Paths.ArchiveDirectory, Path.GetFileName(doc.FilePath));
-        File.Move(doc.FilePath, dest, overwrite: true);
+        string oldPath = doc.FilePath;
+        string oldDir = Path.GetDirectoryName(Path.GetFullPath(oldPath))!;
+        string targetDir = GetArchiveDirectoryForProject(doc.Project);
+        string dest = Path.Combine(targetDir, Path.GetFileName(oldPath));
+        RelocateReferencedAssets(doc.Body, oldPath, oldDir, targetDir);
+        MarkSelfDelete(oldPath);
+        File.Move(oldPath, dest, overwrite: true);
         doc.FilePath = dest;
     }
 
@@ -277,7 +537,7 @@ public sealed class WorkspaceStore : IDisposable
     {
         Paths.EnsureCreated();
         var results = new List<NoteDocument>();
-        foreach (var file in Directory.EnumerateFiles(Paths.ArchiveDirectory, "*.md", SearchOption.TopDirectoryOnly))
+        foreach (var file in Directory.EnumerateFiles(Paths.ArchiveDirectory, "*.md", SearchOption.AllDirectories))
         {
             try
             {
@@ -292,19 +552,34 @@ public sealed class WorkspaceStore : IDisposable
 
     public NoteDocument? UnarchiveNote(NoteDocument archivedDoc)
     {
-        Paths.EnsureCreated();
+        EnsureGroupDirectoriesCreated();
         if (!File.Exists(archivedDoc.FilePath))
             return null;
 
-        string fileName = Path.GetFileName(archivedDoc.FilePath);
-        string dest = Path.Combine(Paths.NotesDirectory, fileName);
+        string oldPath = archivedDoc.FilePath;
+        string oldDir = Path.GetDirectoryName(Path.GetFullPath(oldPath))!;
+        string fileName = Path.GetFileName(oldPath);
+        string targetDir = GetNotesDirectoryForProject(archivedDoc.Project);
+        string dest = Path.Combine(targetDir, fileName);
         if (File.Exists(dest))
         {
             string stem = Path.GetFileNameWithoutExtension(fileName);
-            dest = Path.Combine(Paths.NotesDirectory, $"{stem}-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+            dest = Path.Combine(targetDir, $"{stem}-{DateTime.Now:yyyyMMdd-HHmmss}.md");
         }
 
-        File.Move(archivedDoc.FilePath, dest, overwrite: false);
+        string raw = ReadAllTextShared(oldPath);
+        RelocateReferencedAssets(archivedDoc.Body, oldPath, oldDir, targetDir);
+        string upgraded = UpgradeLegacyAssetLinks(raw);
+        if (!string.Equals(raw, upgraded, StringComparison.Ordinal))
+        {
+            AtomicWriteText(dest, upgraded);
+            File.Delete(oldPath);
+        }
+        else
+        {
+            File.Move(oldPath, dest, overwrite: false);
+        }
+
         return LoadNote(dest);
     }
 
@@ -314,9 +589,11 @@ public sealed class WorkspaceStore : IDisposable
         if (!File.Exists(doc.FilePath))
             return;
 
+        string oldPath = doc.FilePath;
         string name = $"{doc.Id}-deleted-{DateTime.Now:yyyyMMdd-HHmmss}.md";
         string dest = Path.Combine(Paths.RecoveryDirectory, name);
-        File.Move(doc.FilePath, dest, overwrite: true);
+        MarkSelfDelete(oldPath);
+        File.Move(oldPath, dest, overwrite: true);
     }
 
     public List<RecoveryItemInfo> ListRecoveryItems()
@@ -367,7 +644,7 @@ public sealed class WorkspaceStore : IDisposable
 
     public NoteDocument? RestoreDeletedNoteFromRecovery(string recoveryFilePath)
     {
-        Paths.EnsureCreated();
+        EnsureGroupDirectoriesCreated();
         if (!File.Exists(recoveryFilePath))
             return null;
 
@@ -375,17 +652,19 @@ public sealed class WorkspaceStore : IDisposable
         if (parsed == null)
             return null;
 
+        string targetDir = GetNotesDirectoryForProject(parsed.Project);
         string targetId = string.IsNullOrWhiteSpace(parsed.Id) ? SanitizeId(parsed.Title) : parsed.Id;
-        string dest = Path.Combine(Paths.NotesDirectory, $"{targetId}.md");
+        string dest = Path.Combine(targetDir, $"{targetId}.md");
         int suffix = 1;
-        while (File.Exists(dest))
+        while (File.Exists(dest) || NoteFileNameExistsAnywhere($"{Path.GetFileName(dest)}"))
         {
             string uniqueId = $"{targetId}-restored-{suffix++}";
-            dest = Path.Combine(Paths.NotesDirectory, $"{uniqueId}.md");
+            dest = Path.Combine(targetDir, $"{uniqueId}.md");
             parsed.Id = uniqueId;
         }
 
         parsed.FilePath = dest;
+        parsed.Body = UpgradeLegacyAssetLinks(parsed.Body);
         parsed.UpdatedAt = DateTimeOffset.Now;
         var serialized = FrontMatterCodec.Serialize(parsed);
         WriteAndTrack(parsed, serialized);
@@ -452,32 +731,39 @@ public sealed class WorkspaceStore : IDisposable
             ? ReadAllTextShared(doc.FilePath)
             : FrontMatterCodec.Serialize(doc);
 
-        var noteEntry = zip.CreateEntry($"notes/{doc.Id}.md", CompressionLevel.Optimal);
+        string groupFolder = ResolveGroupFolderName(doc.Project);
+        string noteFileName = !string.IsNullOrWhiteSpace(doc.FilePath)
+            ? Path.GetFileName(doc.FilePath)
+            : $"{doc.Id}.md";
+        string exportContent = noteContent
+            .Replace("](../../assets/", "](./assets/", StringComparison.Ordinal)
+            .Replace("](../assets/", "](./assets/", StringComparison.Ordinal);
+        var noteEntry = zip.CreateEntry($"notes/{groupFolder}/{noteFileName}", CompressionLevel.Optimal);
         using (var writer = new StreamWriter(noteEntry.Open(), Utf8NoBom))
-            writer.Write(noteContent);
+            writer.Write(exportContent);
 
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(doc.Body))
         {
-            string full = ResolveAssetFullPath(rel);
+            string full = ResolveAssetFullPath(rel, doc.FilePath);
             string fileName = Path.GetFileName(full);
             if (File.Exists(full) && seen.Add(fileName))
             {
-                zip.CreateEntryFromFile(full, $"assets/{fileName}", CompressionLevel.Optimal);
+                zip.CreateEntryFromFile(full, $"notes/{groupFolder}/assets/{fileName}", CompressionLevel.Optimal);
                 assetCount++;
             }
         }
 
-        // Also include inline image links `[图N](../assets/...)` if any asset wasn't matched above
+        // Also include inline image links `[图N](./assets/...)` if any asset wasn't matched above
         foreach (var link in AttachmentMarkdownHelper.ExtractLinks(doc.Body))
         {
             if (link.IsWebUrl || !link.Target.Contains("assets/", StringComparison.OrdinalIgnoreCase))
                 continue;
-            string full = ResolveAssetFullPath(link.Target);
+            string full = ResolveAssetFullPath(link.Target, doc.FilePath);
             string fileName = Path.GetFileName(full);
             if (File.Exists(full) && seen.Add(fileName))
             {
-                zip.CreateEntryFromFile(full, $"assets/{fileName}", CompressionLevel.Optimal);
+                zip.CreateEntryFromFile(full, $"notes/{groupFolder}/assets/{fileName}", CompressionLevel.Optimal);
                 assetCount++;
             }
         }
@@ -553,7 +839,7 @@ public sealed class WorkspaceStore : IDisposable
         restored.HasExternalUpdate = false;
 
         string serialized = FrontMatterCodec.Serialize(restored);
-        WriteAndTrack(restored, serialized);
+        WriteAndRelocateIfNeeded(restored, serialized);
         return restored;
     }
 
@@ -596,31 +882,60 @@ public sealed class WorkspaceStore : IDisposable
     public int CleanupUnreferencedAssetsToRecovery()
     {
         Paths.EnsureCreated();
-        var referencedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var referencedFullPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var dir in new[] { Paths.NotesDirectory, Paths.ArchiveDirectory })
         {
-            foreach (var file in Directory.EnumerateFiles(dir, "*.md", SearchOption.TopDirectoryOnly))
+            foreach (var file in Directory.EnumerateFiles(dir, "*.md", SearchOption.AllDirectories))
             {
                 var raw = ReadAllTextShared(file);
                 foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(raw))
                 {
-                    referencedNames.Add(Path.GetFileName(rel));
+                    string resolved = ResolveAssetFullPath(rel, file);
+                    if (!string.IsNullOrEmpty(resolved))
+                        referencedFullPaths.Add(Path.GetFullPath(resolved));
+                }
+
+                foreach (var link in AttachmentMarkdownHelper.ExtractLinks(raw))
+                {
+                    if (!link.IsWebUrl && link.Target.Contains("assets/", StringComparison.OrdinalIgnoreCase))
+                    {
+                        string resolved = ResolveAssetFullPath(link.Target, file);
+                        if (!string.IsNullOrEmpty(resolved))
+                            referencedFullPaths.Add(Path.GetFullPath(resolved));
+                    }
                 }
             }
         }
 
-        int moved = 0;
-        foreach (var asset in Directory.EnumerateFiles(Paths.AssetsDirectory))
+        var candidateAssetDirs = new List<string>();
+        if (Directory.Exists(Paths.AssetsDirectory))
+            candidateAssetDirs.Add(Paths.AssetsDirectory);
+
+        foreach (var root in new[] { Paths.NotesDirectory, Paths.ArchiveDirectory })
         {
-            string fileName = Path.GetFileName(asset);
-            if (fileName.StartsWith(".", StringComparison.Ordinal))
-                continue;
-            if (!referencedNames.Contains(fileName))
+            if (!Directory.Exists(root)) continue;
+            foreach (var subAssets in Directory.EnumerateDirectories(root, "assets", SearchOption.AllDirectories))
+                candidateAssetDirs.Add(subAssets);
+        }
+
+        int moved = 0;
+        foreach (var assetDir in candidateAssetDirs)
+        {
+            foreach (var asset in Directory.EnumerateFiles(assetDir))
             {
-                string dest = Path.Combine(Paths.RecoveryDirectory, $"orphan-{DateTime.Now:yyyyMMdd-HHmmss}-{fileName}");
-                File.Move(asset, dest, overwrite: true);
-                moved++;
+                string fileName = Path.GetFileName(asset);
+                if (fileName.StartsWith(".", StringComparison.Ordinal) || fileName.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                    continue;
+                if (!referencedFullPaths.Contains(Path.GetFullPath(asset)))
+                {
+                    string dest = Path.Combine(Paths.RecoveryDirectory, $"orphan-{DateTime.Now:yyyyMMdd-HHmmss}-{fileName}");
+                    int suffix = 1;
+                    while (File.Exists(dest))
+                        dest = Path.Combine(Paths.RecoveryDirectory, $"orphan-{DateTime.Now:yyyyMMdd-HHmmss}-{suffix++}-{fileName}");
+                    File.Move(asset, dest, overwrite: false);
+                    moved++;
+                }
             }
         }
 
@@ -675,8 +990,8 @@ public sealed class WorkspaceStore : IDisposable
         Paths.EnsureCreated();
         _watcher = new FileSystemWatcher(Paths.NotesDirectory, "*.md")
         {
-            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
-            IncludeSubdirectories = false,
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime | NotifyFilters.DirectoryName,
+            IncludeSubdirectories = true,
             EnableRaisingEvents = true
         };
 
@@ -684,13 +999,20 @@ public sealed class WorkspaceStore : IDisposable
         _watcher.Created += (_, e) => ScheduleExternalCheck(e.FullPath);
         _watcher.Renamed += (_, e) =>
         {
+            if (e.OldFullPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase)
+                && !e.OldFullPath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase)
+                && !string.Equals(e.OldFullPath, e.FullPath, StringComparison.OrdinalIgnoreCase))
+            {
+                // Debounced check prevents false deletion during Windows File.Replace atomic writes
+                ScheduleExternalDeleteCheck(e.OldFullPath);
+            }
             if (e.FullPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
                 ScheduleExternalCheck(e.FullPath);
         };
         _watcher.Deleted += (_, e) =>
         {
             if (!e.FullPath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
-                ExternalFileDeleted?.Invoke(this, e.FullPath);
+                ScheduleExternalDeleteCheck(e.FullPath);
         };
     }
 
@@ -746,6 +1068,390 @@ public sealed class WorkspaceStore : IDisposable
                 // Transient share violation during external save; next FS event will retry.
             }
         });
+    }
+
+    private void ScheduleExternalDeleteCheck(string fullPath)
+    {
+        if (fullPath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase) || IsRecentSelfDelete(fullPath))
+            return;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(250).ConfigureAwait(false);
+                // Windows File.Replace emits transient Renamed/Deleted events while atomically replacing targetPath.
+                // If the file still exists on disk after the debounce window, it was replaced, NOT deleted.
+                if (File.Exists(fullPath) || IsRecentSelfDelete(fullPath))
+                    return;
+
+                ExternalFileDeleted?.Invoke(this, fullPath);
+            }
+            catch { }
+        });
+    }
+
+    private void MigrateLegacyRootAssetsToGroupFolders()
+    {
+        if (!Directory.Exists(Paths.AssetsDirectory))
+            return;
+
+        var migratedRootFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var root in new[] { Paths.NotesDirectory, Paths.ArchiveDirectory })
+        {
+            if (!Directory.Exists(root)) continue;
+            foreach (var mdFile in Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories).ToList())
+            {
+                try
+                {
+                    string raw = ReadAllTextShared(mdFile);
+                    if (!raw.Contains("../assets/", StringComparison.OrdinalIgnoreCase))
+                        continue;
+
+                    string noteDir = Path.GetDirectoryName(Path.GetFullPath(mdFile))!;
+                    string groupAssetsDir = Path.Combine(noteDir, "assets");
+                    string updated = raw;
+                    bool changed = false;
+
+                    var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                    foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(raw))
+                        candidates.Add(rel);
+                    foreach (var link in AttachmentMarkdownHelper.ExtractLinks(raw))
+                    {
+                        if (!link.IsWebUrl && link.Target.Contains("../assets/", StringComparison.OrdinalIgnoreCase))
+                            candidates.Add(link.Target);
+                    }
+
+                    foreach (var rel in candidates)
+                    {
+                        if (!rel.Contains("../assets/", StringComparison.OrdinalIgnoreCase))
+                            continue;
+                        string fileName = Path.GetFileName(rel.Replace('/', Path.DirectorySeparatorChar));
+                        if (string.IsNullOrEmpty(fileName))
+                            continue;
+
+                        string rootSrc = Path.Combine(Paths.AssetsDirectory, fileName);
+                        string groupDest = Path.Combine(groupAssetsDir, fileName);
+                        if (File.Exists(rootSrc))
+                        {
+                            Directory.CreateDirectory(groupAssetsDir);
+                            if (!File.Exists(groupDest))
+                                File.Copy(rootSrc, groupDest, overwrite: false);
+                            migratedRootFiles.Add(rootSrc);
+                            updated = updated.Replace($"]({rel})", $"](./assets/{fileName})", StringComparison.Ordinal);
+                            changed = true;
+                        }
+                        else if (File.Exists(groupDest))
+                        {
+                            updated = updated.Replace($"]({rel})", $"](./assets/{fileName})", StringComparison.Ordinal);
+                            changed = true;
+                        }
+                    }
+
+                    if (changed && !string.Equals(updated, raw, StringComparison.Ordinal))
+                        AtomicWriteText(mdFile, updated);
+                }
+                catch { }
+            }
+        }
+
+        // Remove migrated legacy copies from root assets/ only when no note still references them via ../assets/
+        foreach (var rootFile in migratedRootFiles)
+        {
+            try
+            {
+                string fname = Path.GetFileName(rootFile);
+                bool stillReferencedAtRoot = false;
+                foreach (var root in new[] { Paths.NotesDirectory, Paths.ArchiveDirectory })
+                {
+                    if (!Directory.Exists(root)) continue;
+                    foreach (var mdFile in Directory.EnumerateFiles(root, "*.md", SearchOption.AllDirectories))
+                    {
+                        string raw = ReadAllTextShared(mdFile);
+                        if (raw.Contains($"../assets/{fname}", StringComparison.OrdinalIgnoreCase))
+                        {
+                            stillReferencedAtRoot = true;
+                            break;
+                        }
+                    }
+                    if (stillReferencedAtRoot) break;
+                }
+
+                if (!stillReferencedAtRoot && File.Exists(rootFile))
+                    File.Delete(rootFile);
+            }
+            catch { }
+        }
+    }
+
+    private void RelocateReferencedAssets(string markdownBody, string movingNotePath, string oldDir, string newDir)
+    {
+        if (string.Equals(
+                Path.GetFullPath(oldDir).TrimEnd(Path.DirectorySeparatorChar),
+                Path.GetFullPath(newDir).TrimEnd(Path.DirectorySeparatorChar),
+                StringComparison.OrdinalIgnoreCase))
+        {
+            return;
+        }
+
+        string oldAssetsDir = Path.Combine(oldDir, "assets");
+        if (!Directory.Exists(oldAssetsDir))
+            return;
+
+        var referencedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(markdownBody))
+        {
+            if (rel.Contains("assets/", StringComparison.OrdinalIgnoreCase))
+                referencedNames.Add(Path.GetFileName(rel.Replace('/', Path.DirectorySeparatorChar)));
+        }
+        foreach (var link in AttachmentMarkdownHelper.ExtractLinks(markdownBody))
+        {
+            if (!link.IsWebUrl && link.Target.Contains("assets/", StringComparison.OrdinalIgnoreCase))
+                referencedNames.Add(Path.GetFileName(link.Target.Replace('/', Path.DirectorySeparatorChar)));
+        }
+
+        if (referencedNames.Count == 0)
+            return;
+
+        // Check whether any sibling note in oldDir still references each asset
+        var siblingReferenced = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var sibling in Directory.EnumerateFiles(oldDir, "*.md", SearchOption.TopDirectoryOnly))
+        {
+            if (string.Equals(Path.GetFullPath(sibling), Path.GetFullPath(movingNotePath), StringComparison.OrdinalIgnoreCase))
+                continue;
+            try
+            {
+                string raw = ReadAllTextShared(sibling);
+                foreach (var name in referencedNames)
+                {
+                    if (raw.Contains(name, StringComparison.OrdinalIgnoreCase))
+                        siblingReferenced.Add(name);
+                }
+            }
+            catch { }
+        }
+
+        string newAssetsDir = Path.Combine(newDir, "assets");
+        foreach (var name in referencedNames)
+        {
+            if (string.IsNullOrEmpty(name)) continue;
+            string src = Path.Combine(oldAssetsDir, name);
+            if (!File.Exists(src)) continue;
+
+            Directory.CreateDirectory(newAssetsDir);
+            string dest = Path.Combine(newAssetsDir, name);
+            bool shared = siblingReferenced.Contains(name);
+
+            try
+            {
+                if (!File.Exists(dest))
+                {
+                    if (shared)
+                        File.Copy(src, dest, overwrite: false);
+                    else
+                        File.Move(src, dest, overwrite: false);
+                }
+                else if (!shared)
+                {
+                    File.Delete(src);
+                }
+            }
+            catch { }
+        }
+
+        try
+        {
+            if (Directory.Exists(oldAssetsDir) && !Directory.EnumerateFileSystemEntries(oldAssetsDir).Any())
+                Directory.Delete(oldAssetsDir, recursive: false);
+        }
+        catch { }
+    }
+
+    private void MigrateFlatNotesToGroupDirectories()
+    {
+        if (!Directory.Exists(Paths.NotesDirectory))
+            return;
+
+        foreach (var flatFile in Directory.EnumerateFiles(Paths.NotesDirectory, "*.md", SearchOption.TopDirectoryOnly).ToList())
+        {
+            try
+            {
+                string raw = ReadAllTextShared(flatFile);
+                var doc = FrontMatterCodec.Parse(raw, flatFile);
+                string targetDir = GetNotesDirectoryForProject(doc.Project);
+                string fileName = Path.GetFileName(flatFile);
+                string destPath = Path.Combine(targetDir, fileName);
+
+                int suffix = 1;
+                while (File.Exists(destPath))
+                {
+                    string stem = Path.GetFileNameWithoutExtension(fileName);
+                    destPath = Path.Combine(targetDir, $"{stem}-{suffix++}.md");
+                }
+
+                string upgraded = UpgradeLegacyAssetLinks(raw);
+                if (!string.Equals(raw, upgraded, StringComparison.Ordinal))
+                {
+                    AtomicWriteText(destPath, upgraded);
+                    File.Delete(flatFile);
+                }
+                else
+                {
+                    File.Move(flatFile, destPath, overwrite: false);
+                }
+            }
+            catch
+            {
+                // Leave file untouched if transiently locked; retry on next launch.
+            }
+        }
+    }
+
+    private void MoveMarkdownDirectoryContents(
+        string oldDir,
+        string newDir,
+        bool trackWatcherSelfOps,
+        Dictionary<string, string>? movedMap)
+    {
+        if (!Directory.Exists(oldDir))
+            return;
+
+        Directory.CreateDirectory(newDir);
+        foreach (var srcFile in Directory.EnumerateFiles(oldDir, "*.md", SearchOption.TopDirectoryOnly).ToList())
+        {
+            string fileName = Path.GetFileName(srcFile);
+            string destFile = Path.Combine(newDir, fileName);
+            int suffix = 1;
+            while (File.Exists(destFile))
+            {
+                string stem = Path.GetFileNameWithoutExtension(fileName);
+                destFile = Path.Combine(newDir, $"{stem}-{suffix++}.md");
+            }
+
+            if (trackWatcherSelfOps)
+            {
+                string raw = ReadAllTextShared(srcFile);
+                _recentSelfWrites[destFile] = (FrontMatterCodec.ComputeSha256(raw), DateTimeOffset.UtcNow);
+                MarkSelfDelete(srcFile);
+            }
+
+            File.Move(srcFile, destFile, overwrite: false);
+            movedMap?[srcFile] = destFile;
+        }
+
+        // Also relocate co-located group assets/ directory seamlessly
+        string oldAssets = Path.Combine(oldDir, "assets");
+        if (Directory.Exists(oldAssets))
+        {
+            string newAssets = Path.Combine(newDir, "assets");
+            Directory.CreateDirectory(newAssets);
+            foreach (var assetFile in Directory.EnumerateFiles(oldAssets, "*", SearchOption.TopDirectoryOnly).ToList())
+            {
+                string destAsset = Path.Combine(newAssets, Path.GetFileName(assetFile));
+                try
+                {
+                    if (!File.Exists(destAsset))
+                        File.Move(assetFile, destAsset, overwrite: false);
+                }
+                catch { }
+            }
+            try
+            {
+                if (!Directory.EnumerateFileSystemEntries(oldAssets).Any())
+                    Directory.Delete(oldAssets, recursive: false);
+            }
+            catch { }
+        }
+
+        try
+        {
+            if (!Directory.EnumerateFileSystemEntries(oldDir).Any())
+                Directory.Delete(oldDir, recursive: false);
+        }
+        catch { }
+    }
+
+    private void WriteAndRelocateIfNeeded(NoteDocument doc, string content)
+    {
+        if (IsPathUnderDirectory(doc.FilePath, Paths.NotesDirectory))
+        {
+            string desiredDir = Path.GetFullPath(GetNotesDirectoryForProject(doc.Project));
+            string currentDir = Path.GetFullPath(Path.GetDirectoryName(doc.FilePath)!);
+
+            if (!string.Equals(
+                    currentDir.TrimEnd(Path.DirectorySeparatorChar),
+                    desiredDir.TrimEnd(Path.DirectorySeparatorChar),
+                    StringComparison.OrdinalIgnoreCase))
+            {
+                string oldPath = doc.FilePath;
+                string fileName = Path.GetFileName(oldPath);
+                string newPath = Path.Combine(desiredDir, fileName);
+                int suffix = 1;
+                while (File.Exists(newPath) && !string.Equals(newPath, oldPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    string stem = Path.GetFileNameWithoutExtension(fileName);
+                    newPath = Path.Combine(desiredDir, $"{stem}-{suffix++}.md");
+                }
+
+                doc.FilePath = newPath;
+                RelocateReferencedAssets(doc.Body, oldPath, currentDir, desiredDir);
+                WriteAndTrack(doc, content);
+
+                if (File.Exists(oldPath) && !string.Equals(oldPath, newPath, StringComparison.OrdinalIgnoreCase))
+                {
+                    MarkSelfDelete(oldPath);
+                    try { File.Delete(oldPath); } catch { }
+                }
+                return;
+            }
+        }
+
+        WriteAndTrack(doc, content);
+    }
+
+    private void MarkSelfDelete(string path) =>
+        _recentSelfDeletes[Path.GetFullPath(path)] = DateTimeOffset.UtcNow;
+
+    private bool IsRecentSelfDelete(string path)
+    {
+        string full = Path.GetFullPath(path);
+        return _recentSelfDeletes.TryGetValue(full, out var ts)
+               && (DateTimeOffset.UtcNow - ts).TotalSeconds < 5;
+    }
+
+    private bool NoteFileNameExistsAnywhere(string fileName) =>
+        Directory.EnumerateFiles(Paths.NotesDirectory, fileName, SearchOption.AllDirectories).Any();
+
+    private static bool HasExplicitProjectField(NoteDocument doc)
+    {
+        foreach (var line in doc.RawFrontMatterLines)
+        {
+            if (string.IsNullOrEmpty(line) || char.IsWhiteSpace(line[0]) || line[0] == '#')
+                continue;
+            int colon = line.IndexOf(':');
+            if (colon > 0 && line[..colon].Trim().Equals("project", StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
+
+    private static bool IsPathUnderDirectory(string filePath, string rootDir)
+    {
+        if (string.IsNullOrWhiteSpace(filePath))
+            return false;
+
+        string fullFile = Path.GetFullPath(filePath);
+        string fullRoot = Path.GetFullPath(rootDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                          + Path.DirectorySeparatorChar;
+        return fullFile.StartsWith(fullRoot, StringComparison.OrdinalIgnoreCase);
+    }
+
+    public static string UpgradeLegacyAssetLinks(string content)
+    {
+        if (string.IsNullOrEmpty(content) || !content.Contains("](../assets/", StringComparison.Ordinal))
+            return content;
+        return content.Replace("](../assets/", "](../../assets/", StringComparison.Ordinal);
     }
 
     private void WriteAndTrack(NoteDocument doc, string content)
@@ -857,25 +1563,62 @@ public sealed class WorkspaceStore : IDisposable
     private static bool ContainsIgnoreCase(string? haystack, string needle) =>
         !string.IsNullOrEmpty(haystack) && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
 
+    public static string SanitizePathSegment(string? input, string fallback = "note", int maxLength = 36)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return fallback;
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder();
+        foreach (var ch in input.Trim())
+        {
+            if (Array.IndexOf(invalid, ch) >= 0 || ch is '/' or '\\' or ':' or '#' or '[' or ']' or '"' or '\'' or '`')
+                sb.Append('-');
+            else if (char.IsWhiteSpace(ch))
+                sb.Append('-');
+            else if (char.IsControl(ch))
+                continue;
+            else
+                sb.Append(ch);
+        }
+
+        string cleaned = sb.ToString().Trim('-', '.', ' ');
+        while (cleaned.Contains("--", StringComparison.Ordinal))
+            cleaned = cleaned.Replace("--", "-", StringComparison.Ordinal);
+
+        if (string.IsNullOrEmpty(cleaned) || ReservedWindowsNames.Contains(cleaned))
+            return fallback;
+
+        return cleaned.Length > maxLength ? cleaned[..maxLength].TrimEnd('-', '.', ' ') : cleaned;
+    }
+
     private static string SanitizeId(string input)
     {
         if (string.IsNullOrWhiteSpace(input))
             return "draft";
 
+        var invalid = Path.GetInvalidFileNameChars();
         var sb = new StringBuilder();
-        foreach (var ch in input.Trim().ToLowerInvariant())
+        foreach (var ch in input.Trim())
         {
-            if (char.IsAsciiLetterOrDigit(ch))
+            if (char.IsAsciiLetter(ch))
+                sb.Append(char.ToLowerInvariant(ch));
+            else if (char.IsLetterOrDigit(ch))
                 sb.Append(ch);
             else if (ch is ' ' or '-' or '_')
                 sb.Append('-');
+            else if (Array.IndexOf(invalid, ch) < 0 && ch is not (':' or '#' or '[' or ']' or '"' or '\'' or '`' or '/'))
+                continue;
         }
 
-        string cleaned = sb.ToString().Trim('-');
+        string cleaned = sb.ToString().Trim('-', '.');
         while (cleaned.Contains("--", StringComparison.Ordinal))
             cleaned = cleaned.Replace("--", "-", StringComparison.Ordinal);
 
-        return string.IsNullOrEmpty(cleaned) ? "note" : cleaned[..Math.Min(cleaned.Length, 24)];
+        if (string.IsNullOrEmpty(cleaned) || ReservedWindowsNames.Contains(cleaned))
+            return "note";
+
+        return cleaned.Length > 28 ? cleaned[..28].TrimEnd('-', '.') : cleaned;
     }
 
     public void Dispose()

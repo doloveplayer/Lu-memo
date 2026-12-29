@@ -21,6 +21,41 @@
                     <TextBlock Text="⚙ 设置" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                 </DockPanel>
 
+                <!-- Workspace Location Section -->
+                <TextBlock Text="本地工作区目录" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
+                <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,0,0,14">
+                    <DockPanel>
+                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                            <Button Content="打开"
+                                    Click="OpenWorkspaceButton_Click"
+                                    Background="{DynamicResource BgWindow}"
+                                    Foreground="{DynamicResource TextSecondary}"
+                                    BorderBrush="{DynamicResource BorderOuter}"
+                                    BorderThickness="1"
+                                    Padding="8,3"
+                                    FontSize="11.5"
+                                    Margin="0,0,5,0"
+                                    Cursor="Hand" />
+                            <Button Content="切换目录..."
+                                    Click="SwitchWorkspaceButton_Click"
+                                    Background="{DynamicResource AccentBg}"
+                                    Foreground="{DynamicResource AccentText}"
+                                    BorderBrush="{DynamicResource AccentBorder}"
+                                    BorderThickness="1"
+                                    Padding="8,3"
+                                    FontSize="11.5"
+                                    FontWeight="SemiBold"
+                                    Cursor="Hand" />
+                        </StackPanel>
+                        <TextBlock x:Name="WorkspacePathLabel"
+                                   FontSize="11.5"
+                                   FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                                   Foreground="{DynamicResource TextBody}"
+                                   VerticalAlignment="Center"
+                                   TextTrimming="CharacterEllipsis" />
+                    </DockPanel>
+                </Border>
+
                 <!-- Theme Section -->
                 <TextBlock Text="外观主题" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
                 <StackPanel x:Name="ThemeButtonsPanel" Orientation="Horizontal" Margin="0,0,0,14" />

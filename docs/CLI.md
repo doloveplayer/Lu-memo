@@ -9,7 +9,8 @@
 1. `--workspace <dir>` / `-w <dir>` 显式指定
 2. 环境变量 `LUMEMO_WORKSPACE`
 3. 与 `lumemo-cli.exe` 同目录的 `WorkNotes/`（便携模式）
-4. 默认 `%USERPROFILE%\Documents\LuMemo`
+4. 桌面端首次向导或设置中记住的工作区路径（`%LocalAppData%\LuMemo\bootstrap.json`）
+5. 默认 `%USERPROFILE%\Documents\LuMemo`
 
 可选通用参数：
 - `--source <tag>`：写入 Front Matter 的 `source` 字段（默认 `cli`，本地 Agent 建议传如 `--source agent:reviewer`）
@@ -20,9 +21,16 @@
 ## 常用命令示例
 
 ```powershell
+# 查看所有项目分组与草稿区的物理目录路径（便于 Agent 发现目录隔离结构）
+.\lumemo-cli.exe projects --workspace .\WorkNotes
+
 # 列出当前所有活跃便笺（支持 --project / --drafts / --status / --overdue / --archived）
 .\lumemo-cli.exe list --workspace .\WorkNotes
 .\lumemo-cli.exe list --status waiting_review --overdue
+
+# 跨分组/草稿区移动便笺（同步物理迁移至 notes/<分组名>/ 或 notes/草稿/）
+.\lumemo-cli.exe move api-refactor --project research
+.\lumemo-cli.exe move api-refactor --draft
 
 # 实时检索（支持 --filter actionable|waiting|review|drafts）
 .\lumemo-cli.exe search "兼容性" --filter review

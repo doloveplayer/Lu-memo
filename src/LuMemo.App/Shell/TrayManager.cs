@@ -1,4 +1,6 @@
+using System.IO;
 using System.Runtime.InteropServices;
+using System.Windows;
 using System.Windows.Interop;
 using LuMemo.App.Win32;
 
@@ -59,7 +61,9 @@ public sealed class TrayManager : IDisposable
         _hwndSource = new HwndSource(new HwndSourceParameters("LuMemoTraySink") { Width = 0, Height = 0, WindowStyle = 0 });
         _hwndSource.AddHook(WndProc);
 
-        _hIcon = CreateCrispNativeIcon32();
+        _hIcon = LoadEmbeddedAppTrayIcon();
+        if (_hIcon == IntPtr.Zero)
+            _hIcon = CreateCrispNativeIcon32();
 
         var nid = new NativeMethods.NOTIFYICONDATA
         {
@@ -152,6 +156,61 @@ public sealed class TrayManager : IDisposable
         finally
         {
             NativeMethods.DestroyMenu(hMenu);
+        }
+    }
+
+    private static IntPtr LoadEmbeddedAppTrayIcon()
+    {
+        try
+        {
+            var sri = Application.GetResourceStream(new Uri("pack://application:,,,/Assets/LuMemo.ico", UriKind.Absolute));
+            if (sri?.Stream == null)
+                return IntPtr.Zero;
+
+            using var ms = new MemoryStream();
+            sri.Stream.CopyTo(ms);
+            byte[] ico = ms.ToArray();
+            if (ico.Length < 22)
+                return IntPtr.Zero;
+
+            int count = BitConverter.ToUInt16(ico, 4);
+            int desired = Math.Clamp(NativeMethods.GetSystemMetrics(NativeMethods.SM_CXSMICON), 16, 64);
+
+            int bestOffset = -1;
+            int bestSize = 0;
+            int bestScore = int.MaxValue;
+
+            for (int i = 0; i < count; i++)
+            {
+                int entryPos = 6 + i * 16;
+                if (entryPos + 16 > ico.Length) break;
+
+                int dim = ico[entryPos] == 0 ? 256 : ico[entryPos];
+                int bytesInRes = BitConverter.ToInt32(ico, entryPos + 8);
+                int imgOffset = BitConverter.ToInt32(ico, entryPos + 12);
+                if (imgOffset <= 0 || bytesInRes <= 0 || imgOffset + bytesInRes > ico.Length)
+                    continue;
+
+                // Prefer exact match or smallest frame >= desired size so downscaling stays ultra-crisp
+                int score = dim >= desired ? (dim - desired) : (desired - dim) + 500;
+                if (score < bestScore)
+                {
+                    bestScore = score;
+                    bestOffset = imgOffset;
+                    bestSize = bytesInRes;
+                }
+            }
+
+            if (bestOffset < 0 || bestSize <= 0)
+                return IntPtr.Zero;
+
+            var frame = new byte[bestSize];
+            Buffer.BlockCopy(ico, bestOffset, frame, 0, bestSize);
+            return NativeMethods.CreateIconFromResourceEx(frame, (uint)frame.Length, fIcon: true, dwVer: 0x00030000, desired, desired, 0);
+        }
+        catch
+        {
+            return IntPtr.Zero;
         }
     }
 

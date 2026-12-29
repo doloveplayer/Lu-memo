@@ -195,8 +195,8 @@ public static partial class StructuredBodyCodec
                 continue;
             }
 
-            // Also discover inline links pointing to ../assets/ so they appear in the clean gallery
-            foreach (Match lm in Regex.Matches(line, @"\[(?<label>[^\]]+)\]\((?<path>\.\./assets/[^)\r\n]+)\)"))
+            // Also discover inline links pointing to ./assets/, ../assets/, or ../../assets/ so they appear in the clean gallery
+            foreach (Match lm in Regex.Matches(line, @"\[(?<label>[^\]]+)\]\((?<path>(?:\./|\.\./)*assets/[^)\r\n]+)\)"))
             {
                 RegisterImage(lm.Groups["path"].Value, lm.Groups["label"].Value);
             }

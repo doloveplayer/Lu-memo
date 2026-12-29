@@ -1,0 +1,48 @@
+name: Release Standalone Portable (Windows x64)
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag name (e.g. v0.3.1)'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release-win-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Run full unit test suite
+        run: dotnet test src/LuMemo.sln -c Release --verbosity normal
+
+      - name: Build single-file standalone & lite packages
+        shell: pwsh
+        run: |
+          .\scripts\build-release.ps1 -Mode All
+          Get-FileHash publish\LuMemo-win-x64-standalone.zip, publish\LuMemo-win-x64-lite.zip -Algorithm SHA256 |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
+            Set-Content -Path publish\SHA256SUMS.txt -Encoding UTF8
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            publish/LuMemo-win-x64-standalone.zip
+            publish/LuMemo-win-x64-lite.zip
+            publish/SHA256SUMS.txt

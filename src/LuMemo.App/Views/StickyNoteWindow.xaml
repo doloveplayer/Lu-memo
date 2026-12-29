@@ -394,6 +394,7 @@
                                              AllowDrop="True"
                                              VerticalScrollBarVisibility="Disabled"
                                              GotFocus="RichBox_GotFocus"
+                                             LostFocus="ProseRichBox_LostFocus"
                                              PreviewKeyDown="ProseRichBox_PreviewKeyDown"
                                              PreviewDragOver="ProseRichBox_PreviewDragOver"
                                              PreviewDrop="ProseRichBox_PreviewDrop"

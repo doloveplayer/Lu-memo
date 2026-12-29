@@ -98,7 +98,20 @@ public partial class StickyNoteWindow : Window
     private bool _pendingStartFolded;
     private RichTextBox? _activeRichBox;
 
-    private RichTextBox ActiveRichBox => _activeRichBox ?? ProseRichBox;
+    private RichTextBox ActiveRichBox
+    {
+        get
+        {
+            if (_activeRichBox != null && _activeRichBox.Visibility == Visibility.Visible)
+                return _activeRichBox;
+            if (ProseRichBox.Visibility == Visibility.Visible)
+                return ProseRichBox;
+            if (TrailingProsePanel.Visibility == Visibility.Visible)
+                return TrailingProseRichBox;
+            ProseRichBox.Visibility = Visibility.Visible;
+            return ProseRichBox;
+        }
+    }
 
     public StickyNoteWindow(WorkspaceController controller, NoteDocument doc, bool startPinned = false, NoteWindowLayout? initialLayout = null)
     {
@@ -303,7 +316,7 @@ public partial class StickyNoteWindow : Window
                 _structured.Images = freshStructured.Images;
                 foreach (var imgItem in addedImages)
                 {
-                    string fullPath = _controller.Store.ResolveAssetFullPath(imgItem.RelativePath);
+                    string fullPath = _controller.Store.ResolveAssetFullPath(imgItem.RelativePath, _doc.FilePath);
                     if (!File.Exists(fullPath))
                         continue;
                     var entry = CreateMasonryCardEntry(imgItem, fullPath);
@@ -390,37 +403,67 @@ public partial class StickyNoteWindow : Window
         if (_isFolded == folded)
             return;
 
-        _isFolded = folded;
         if (folded)
         {
             EndTitleRename(commit: true);
-            _expandedWidth = ActualWidth > 180 ? ActualWidth : _expandedWidth;
-            _expandedHeight = ActualHeight > 120 ? ActualHeight : _expandedHeight;
+            if (ExpandedCardRoot.Visibility == Visibility.Visible)
+            {
+                if (ActualWidth >= 320) _expandedWidth = ActualWidth;
+                if (ActualHeight >= 140) _expandedHeight = ActualHeight;
+            }
 
-            CapsuleTitleText.Text = _doc.Title;
-            UpdateStatusVisual();
+            _applyingLayout = true;
+            try
+            {
+                _isFolded = true;
+                CapsuleTitleText.Text = _doc.Title;
+                UpdateStatusVisual();
 
-            ExpandedCardRoot.Visibility = Visibility.Collapsed;
-            FoldedCapsuleRoot.Visibility = Visibility.Visible;
-            CapsuleCloseButton.Visibility = Visibility.Collapsed;
+                ExpandedCardRoot.Visibility = Visibility.Collapsed;
+                FoldedCapsuleRoot.Visibility = Visibility.Visible;
+                CapsuleCloseButton.Visibility = Visibility.Collapsed;
 
-            ResizeMode = ResizeMode.NoResize;
-            MinWidth = 0;
-            MinHeight = 0;
-            SizeToContent = SizeToContent.WidthAndHeight;
+                ResizeMode = ResizeMode.NoResize;
+                MinWidth = 0;
+                MinHeight = 0;
+                SizeToContent = SizeToContent.WidthAndHeight;
+                UpdateLayout();
+            }
+            finally
+            {
+                _applyingLayout = false;
+            }
+
             UnloadGalleryBitmaps(triggerCleanup: _masonryCards.Count > 0);
         }
         else
         {
-            FoldedCapsuleRoot.Visibility = Visibility.Collapsed;
-            ExpandedCardRoot.Visibility = Visibility.Visible;
+            double targetW = Math.Clamp(_expandedWidth >= 320 ? _expandedWidth : 476, 320, 1400);
+            double targetH = Math.Clamp(_expandedHeight >= 180 ? _expandedHeight : 560, 180, 1100);
 
-            SizeToContent = SizeToContent.Manual;
-            MinWidth = 320;
-            MinHeight = 56;
-            Width = _expandedWidth;
-            Height = _expandedHeight;
-            ResizeMode = ResizeMode.CanResize;
+            _applyingLayout = true;
+            try
+            {
+                _isFolded = false;
+                FoldedCapsuleRoot.Visibility = Visibility.Collapsed;
+                ExpandedCardRoot.Visibility = Visibility.Visible;
+
+                SizeToContent = SizeToContent.Manual;
+                MinWidth = 320;
+                MinHeight = 56;
+                ResizeMode = ResizeMode.CanResize;
+                Width = targetW;
+                Height = targetH;
+                UpdateLayout();
+
+                _expandedWidth = targetW;
+                _expandedHeight = targetH;
+            }
+            finally
+            {
+                _applyingLayout = false;
+            }
+
             RestoreGalleryBitmapsIfVisible();
             Dispatcher.BeginInvoke(ArrangeMasonryGallery, DispatcherPriority.Loaded);
         }
@@ -691,6 +734,11 @@ public partial class StickyNoteWindow : Window
                     _structured.Todos.Insert(capturedIndex + 1, new EditableTodoItem());
                     RebuildTodoChecklist(focusIndex: capturedIndex + 1);
                     ScheduleAutoSave();
+                }
+                else if (e.Key == Key.Up && capturedIndex == 0)
+                {
+                    e.Handled = true;
+                    RevealAndFocusLeadingProseBox();
                 }
                 else if (e.Key == Key.Back && string.IsNullOrEmpty(textBox.Text))
                 {
@@ -1137,7 +1185,7 @@ public partial class StickyNoteWindow : Window
         for (int i = 0; i < _structured.Images.Count; i++)
         {
             var imgItem = _structured.Images[i];
-            string fullPath = _controller.Store.ResolveAssetFullPath(imgItem.RelativePath);
+            string fullPath = _controller.Store.ResolveAssetFullPath(imgItem.RelativePath, _doc.FilePath);
             if (!File.Exists(fullPath))
                 continue;
 
@@ -1304,7 +1352,7 @@ public partial class StickyNoteWindow : Window
         _isImagesCollapsed = false;
 
         // Incremental add: append ONLY the new card and decode it asynchronously without touching existing N-1 cards
-        string fullPath = _controller.Store.ResolveAssetFullPath(relativeAssetPath);
+        string fullPath = _controller.Store.ResolveAssetFullPath(relativeAssetPath, _doc.FilePath);
         if (File.Exists(fullPath))
         {
             var entry = CreateMasonryCardEntry(item, fullPath);
@@ -1331,7 +1379,7 @@ public partial class StickyNoteWindow : Window
 
         string resolved = Path.IsPathRooted(target)
             ? target
-            : _controller.Store.ResolveAssetFullPath(target);
+            : _controller.Store.ResolveAssetFullPath(target, _doc.FilePath);
         OpenWithSystemShell(resolved);
     }
 
@@ -1363,6 +1411,36 @@ public partial class StickyNoteWindow : Window
         bool hasTrailingText = !string.IsNullOrWhiteSpace(trailingText);
 
         TrailingProsePanel.Visibility = (hasStructuredBlocks || hasTrailingText) ? Visibility.Visible : Visibility.Collapsed;
+
+        // Snap todos / table flush to the top when leading prose is empty (zero un-deletable blank gap!)
+        string leadingText = RichTextMarkdownConverter.FlowDocumentToMarkdown(ProseRichBox.Document);
+        bool hasLeadingText = !string.IsNullOrWhiteSpace(leadingText);
+        bool collapseLeading = hasStructuredBlocks && !hasLeadingText && !ProseRichBox.IsKeyboardFocusWithin;
+
+        ProseRichBox.Visibility = collapseLeading ? Visibility.Collapsed : Visibility.Visible;
+        TodoSectionPanel.Margin = collapseLeading ? new Thickness(0, 0, 0, 4) : new Thickness(0, 8, 0, 4);
+        TableSectionPanel.Margin = (collapseLeading && _structured.Todos.Count == 0)
+            ? new Thickness(0, 0, 0, 4)
+            : new Thickness(0, 10, 0, 4);
+    }
+
+    private void RevealAndFocusLeadingProseBox()
+    {
+        ProseRichBox.Visibility = Visibility.Visible;
+        TodoSectionPanel.Margin = new Thickness(0, 8, 0, 4);
+        TableSectionPanel.Margin = new Thickness(0, 10, 0, 4);
+        _activeRichBox = ProseRichBox;
+        Dispatcher.BeginInvoke(() =>
+        {
+            ProseRichBox.Focus();
+            ProseRichBox.CaretPosition = ProseRichBox.Document.ContentEnd;
+        }, DispatcherPriority.Input);
+    }
+
+    private void ProseRichBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        if (!_suppressEvents)
+            UpdateTrailingProseVisibility();
     }
 
     private void FocusTrailingProseBox()
@@ -1413,6 +1491,7 @@ public partial class StickyNoteWindow : Window
         if (!_isDirty || _doc.IsConflictFrozen)
             return;
 
+        string previousFilePath = _doc.FilePath;
         SyncUiIntoDocument();
         var outcome = _controller.SaveNote(_doc);
         if (outcome.Kind == SaveOutcomeKind.ConflictFrozen)
@@ -1424,6 +1503,10 @@ public partial class StickyNoteWindow : Window
         {
             _doc = outcome.Document;
             _isDirty = false;
+            bool relocated = !string.Equals(previousFilePath, _doc.FilePath, StringComparison.OrdinalIgnoreCase);
+            if (relocated && _masonryCards.Count > 0)
+                RebuildImageGallery();
+
             SaveStatusText.Text = outcome.Kind == SaveOutcomeKind.MergedAndSaved
                 ? $"已合并保存 · {DateTime.Now:HH:mm:ss}"
                 : $"已自动保存 · {DateTime.Now:HH:mm:ss}";
@@ -1611,6 +1694,11 @@ public partial class StickyNoteWindow : Window
 
     private void AddTodoButton_Click(object sender, RoutedEventArgs e)
     {
+        bool wasLeadingFocused = ProseRichBox.IsKeyboardFocusWithin;
+        bool leadingEmpty = string.IsNullOrWhiteSpace(RichTextMarkdownConverter.FlowDocumentToMarkdown(ProseRichBox.Document));
+        if (wasLeadingFocused && leadingEmpty)
+            Keyboard.ClearFocus();
+
         _structured.Todos.Add(new EditableTodoItem());
         RebuildTodoChecklist(focusIndex: _structured.Todos.Count - 1);
         ScheduleAutoSave();
@@ -1618,6 +1706,11 @@ public partial class StickyNoteWindow : Window
 
     private void InsertTableButton_Click(object sender, RoutedEventArgs e)
     {
+        bool wasLeadingFocused = ProseRichBox.IsKeyboardFocusWithin;
+        bool leadingEmpty = string.IsNullOrWhiteSpace(RichTextMarkdownConverter.FlowDocumentToMarkdown(ProseRichBox.Document));
+        if (wasLeadingFocused && leadingEmpty)
+            Keyboard.ClearFocus();
+
         if (_structured.Table == null)
         {
             _structured.Table = EditableTable.CreateDefault();
@@ -1695,7 +1788,7 @@ public partial class StickyNoteWindow : Window
                     using var ms = new MemoryStream();
                     encoder.Save(ms);
 
-                    string relPath = _controller.Store.SaveImageBytes(ms.ToArray());
+                    string relPath = _controller.Store.SaveImageBytes(ms.ToArray(), _doc.Project);
                     AddImageToGalleryOnly(relPath);
                     CommitSave();
                 }
@@ -1757,7 +1850,7 @@ public partial class StickyNoteWindow : Window
             string ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif" && File.Exists(path))
             {
-                string relPath = _controller.Store.SaveImageBytes(File.ReadAllBytes(path));
+                string relPath = _controller.Store.SaveImageBytes(File.ReadAllBytes(path), _doc.Project);
                 AddImageToGalleryOnly(relPath);
             }
             else
@@ -1860,9 +1953,16 @@ public partial class StickyNoteWindow : Window
         };
         draftItem.Click += (_, _) =>
         {
+            if (_doc.Project == null) return;
             _doc.Project = null;
             UpdateProjectVisual();
-            ScheduleAutoSave();
+            if (_doc.IsConflictFrozen)
+                ScheduleAutoSave();
+            else
+            {
+                _isDirty = true;
+                CommitSave();
+            }
         };
         menu.Items.Add(draftItem);
         menu.Items.Add(new Separator());
@@ -1877,9 +1977,16 @@ public partial class StickyNoteWindow : Window
             string pid = p.Id;
             mi.Click += (_, _) =>
             {
+                if (string.Equals(_doc.Project, pid, StringComparison.OrdinalIgnoreCase)) return;
                 _doc.Project = pid;
                 UpdateProjectVisual();
-                ScheduleAutoSave();
+                if (_doc.IsConflictFrozen)
+                    ScheduleAutoSave();
+                else
+                {
+                    _isDirty = true;
+                    CommitSave();
+                }
             };
             menu.Items.Add(mi);
         }
@@ -1910,7 +2017,7 @@ public partial class StickyNoteWindow : Window
         }
         menu.Items.Add(new Separator());
         var createItem = new MenuItem { Header = "+ 在当前分组新建便笺" };
-        createItem.Click += (_, _) => _controller.CreateAndOpenNote(_doc.Project, withCheckpointSkeleton: !_doc.IsDraft);
+        createItem.Click += (_, _) => _controller.CreateAndOpenNote(_doc.Project, withCheckpointSkeleton: false);
         menu.Items.Add(createItem);
 
         menu.PlacementTarget = GroupSwitchButton;
@@ -1977,10 +2084,10 @@ public partial class StickyNoteWindow : Window
 
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_isFolded && !_applyingLayout)
+        if (!_isFolded && !_applyingLayout && ExpandedCardRoot.Visibility == Visibility.Visible)
         {
-            if (ActualWidth > 180) _expandedWidth = ActualWidth;
-            if (ActualHeight > 120) _expandedHeight = ActualHeight;
+            if (ActualWidth >= 320) _expandedWidth = ActualWidth;
+            if (ActualHeight >= 140) _expandedHeight = ActualHeight;
         }
         // Masonry relayout is driven uniquely by GalleryScroll_SizeChanged (avoids duplicate same-frame relayout)
         PersistLayoutState();

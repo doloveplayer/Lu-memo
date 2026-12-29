@@ -25,6 +25,7 @@ public sealed class WorkspaceController : IDisposable
     private readonly WorkspaceStore _store;
     private readonly GlobalHotkeyManager _hotkeys;
     private readonly TrayManager _tray;
+    private readonly Action? _releaseSingleInstanceForRestart;
     private readonly ReminderScheduler _reminderScheduler = new();
     private readonly DispatcherTimer _reminderTimer;
     private readonly DispatcherTimer _layoutSaveDebounceTimer;
@@ -41,12 +42,17 @@ public sealed class WorkspaceController : IDisposable
     private bool _isShuttingDown;
     private bool _powerModeHooked;
 
-    public WorkspaceController(string workspacePath)
+    public WorkspaceController(
+        string workspacePath,
+        bool createStarterNotes = true,
+        Action? releaseSingleInstanceForRestart = null)
     {
+        _releaseSingleInstanceForRestart = releaseSingleInstanceForRestart;
         _store = new WorkspaceStore(workspacePath);
         ThemeManager.Apply(_store.Config.Theme);
 
-        EnsureStarterNotesIfEmpty();
+        if (createStarterNotes)
+            EnsureStarterNotesIfEmpty();
 
         _notes.AddRange(_store.LoadAllActiveNotes());
         _store.ExternalFileChanged += OnExternalFileChanged;
@@ -176,12 +182,12 @@ public sealed class WorkspaceController : IDisposable
         if (groupNotes.Count > 0)
             OpenNote(groupNotes[0].Id, asPinned: false);
         else
-            CreateAndOpenNote(projectId, withCheckpointSkeleton: !string.IsNullOrWhiteSpace(projectId));
+            CreateAndOpenNote(projectId, withCheckpointSkeleton: false);
     }
 
-    public NoteDocument CreateAndOpenNote(string? projectId, bool withCheckpointSkeleton)
+    public NoteDocument CreateAndOpenNote(string? projectId, bool withCheckpointSkeleton = false)
     {
-        string defaultTitle = string.IsNullOrWhiteSpace(projectId) ? "快速草稿" : "新工作断点";
+        string defaultTitle = string.IsNullOrWhiteSpace(projectId) ? "快速草稿" : "新建便笺";
         var created = _store.CreateNote(defaultTitle, projectId, withCheckpointSkeleton);
         _notes.Insert(0, created);
         RefreshDockAndOverview();
@@ -560,6 +566,35 @@ public sealed class WorkspaceController : IDisposable
         return created;
     }
 
+    public void RenameProject(ProjectConfig project, string newName)
+    {
+        var movedMap = _store.RenameProjectDirectory(project, newName);
+        if (movedMap.Count > 0)
+        {
+            foreach (var note in _notes)
+            {
+                if (movedMap.TryGetValue(note.FilePath, out var newPath))
+                    note.FilePath = newPath;
+            }
+        }
+        RefreshAllVisualsAfterProjectChange();
+    }
+
+    public void DeleteProject(ProjectConfig project)
+    {
+        var movedMap = _store.DeleteProject(project);
+        foreach (var note in _notes)
+        {
+            if (string.Equals(note.Project, project.Id, StringComparison.OrdinalIgnoreCase))
+            {
+                note.Project = null;
+                if (movedMap.TryGetValue(note.FilePath, out var newPath))
+                    note.FilePath = newPath;
+            }
+        }
+        RefreshAllVisualsAfterProjectChange();
+    }
+
     public void RefreshAllVisualsAfterProjectChange()
     {
         foreach (var win in _openWindows.Values)
@@ -682,7 +717,30 @@ public sealed class WorkspaceController : IDisposable
             return;
         _isCapturing = true;
 
-        var hiddenWindows = new List<Window>();
+        var hiddenWindows = new List<(Window Win, EventHandler ClosedHandler)>();
+        var closedDuringCapture = new HashSet<Window>();
+
+        void TrackAndHide(Window w)
+        {
+            EventHandler handler = (_, _) => closedDuringCapture.Add(w);
+            w.Closed += handler;
+            hiddenWindows.Add((w, handler));
+            w.Hide();
+        }
+
+        void RestoreHiddenWindows()
+        {
+            foreach (var (w, handler) in hiddenWindows)
+            {
+                w.Closed -= handler;
+                if (!closedDuringCapture.Contains(w))
+                {
+                    try { w.Show(); } catch (InvalidOperationException) { }
+                }
+            }
+            hiddenWindows.Clear();
+        }
+
         try
         {
             var target = !string.IsNullOrWhiteSpace(targetNoteId)
@@ -691,49 +749,48 @@ public sealed class WorkspaceController : IDisposable
 
             target ??= CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
 
-            if (_dockWindow is { IsVisible: true }) { _dockWindow.Hide(); hiddenWindows.Add(_dockWindow); }
-            if (_overviewWindow is { IsVisible: true }) { _overviewWindow.Hide(); hiddenWindows.Add(_overviewWindow); }
-            foreach (var w in _openWindows.Values.Where(w => w.IsVisible))
-            {
-                w.Hide();
-                hiddenWindows.Add(w);
-            }
+            if (_dockWindow is { IsVisible: true }) TrackAndHide(_dockWindow);
+            if (_overviewWindow is { IsVisible: true }) TrackAndHide(_overviewWindow);
+            foreach (var w in _openWindows.Values.Where(w => w.IsVisible).ToList())
+                TrackAndHide(w);
 
             WpfApplication.Current.Dispatcher.Invoke(() => { }, DispatcherPriority.Render);
             Thread.Sleep(90);
 
             var overlay = new ScreenCaptureOverlay(pngBytes =>
             {
-                // PNG encoding & binary write run off UI thread; append to note document safely on UI dispatcher
-                string relPath = _store.SaveImageBytes(pngBytes);
-                WpfApplication.Current.Dispatcher.Invoke(() => AppendImageToNote(target, relPath));
+                // Save directly into target note's group assets/ folder (notes/<group>/assets/)
+                string relPath = _store.SaveImageBytes(pngBytes, target.Project);
+                WpfApplication.Current.Dispatcher.Invoke(() =>
+                {
+                    var latest = FindNote(target.Id) ?? target;
+                    AppendImageToNote(latest, relPath);
+                });
                 return relPath;
             });
 
             overlay.ShowDialog();
 
-            foreach (var w in hiddenWindows)
-                w.Show();
-            hiddenWindows.Clear();
+            RestoreHiddenWindows();
 
             if (overlay.CapturedCount > 0)
             {
-                OpenNote(target.Id);
-                if (_openWindows.TryGetValue(target.Id, out var win))
-                    win.RevealImagesAfterCapture(target);
+                var freshTarget = FindNote(target.Id) ?? target;
+                OpenNote(freshTarget.Id);
+                if (_openWindows.TryGetValue(freshTarget.Id, out var win))
+                    win.RevealImagesAfterCapture(freshTarget);
             }
         }
         finally
         {
-            foreach (var w in hiddenWindows)
-                w.Show();
+            RestoreHiddenWindows();
             _isCapturing = false;
         }
     }
 
     public string SaveClipboardOrDroppedImage(NoteDocument doc, byte[] pngBytes)
     {
-        string relPath = _store.SaveImageBytes(pngBytes);
+        string relPath = _store.SaveImageBytes(pngBytes, doc.Project);
         AppendImageToNote(doc, relPath);
         return relPath;
     }
@@ -768,6 +825,73 @@ public sealed class WorkspaceController : IDisposable
             _dockWindow.Hide();
         else
             _dockWindow.ShowWithoutStealingFocus();
+    }
+
+    /// <summary>
+    /// Invoked when the user launches a second LuMemo.exe while already running:
+    /// brings the edge dock and active sticky note (or overview) smoothly to the front.
+    /// </summary>
+    public void BringToFrontFromSecondInstance()
+    {
+        if (_isShuttingDown)
+            return;
+
+        _dockWindow?.ShowWithoutStealingFocus();
+
+        StickyNoteWindow? targetWin = null;
+        if (_lastFocusedNoteId != null && _openWindows.TryGetValue(_lastFocusedNoteId, out var lastOpen))
+            targetWin = lastOpen;
+        else if (_activeDrawerWindow != null)
+            targetWin = _activeDrawerWindow;
+        else
+            targetWin = _openWindows.Values.FirstOrDefault();
+
+        if (targetWin != null)
+        {
+            if (targetWin.IsFolded)
+                targetWin.SetFolded(false);
+            targetWin.Show();
+            targetWin.Activate();
+            return;
+        }
+
+        if (_notes.Count > 0)
+        {
+            var initial = _notes.FirstOrDefault(n => n.Id == Config.LastActiveNoteId) ?? _notes[0];
+            OpenNote(initial.Id, activate: true);
+        }
+        else
+        {
+            ToggleOverview();
+        }
+    }
+
+    public void SwitchWorkspaceAndRestart(string newWorkspaceDir, bool isPortable = false)
+    {
+        string fullNew = Path.GetFullPath(newWorkspaceDir);
+        WorkspaceBootstrap.SaveSelection(fullNew, isPortable);
+        if (StartupRegistration.IsEnabled())
+            StartupRegistration.SetEnabled(true, fullNew);
+
+        string? exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
+            return;
+
+        FlushAllStateBeforeExit();
+        _releaseSingleInstanceForRestart?.Invoke();
+
+        try
+        {
+            Process.Start(new ProcessStartInfo
+            {
+                FileName = exePath,
+                Arguments = $"--workspace \"{fullNew}\"",
+                UseShellExecute = true
+            });
+        }
+        catch { }
+
+        WpfApplication.Current.Shutdown();
     }
 
     public void OpenWorkspaceInExplorer()
@@ -820,8 +944,16 @@ public sealed class WorkspaceController : IDisposable
 
     public void ExitApplication()
     {
-        if (_isShuttingDown)
+        if (!FlushAllStateBeforeExit())
             return;
+
+        WpfApplication.Current.Shutdown();
+    }
+
+    private bool FlushAllStateBeforeExit()
+    {
+        if (_isShuttingDown)
+            return false;
         _isShuttingDown = true;
 
         _reminderTimer.Stop();
@@ -843,7 +975,7 @@ public sealed class WorkspaceController : IDisposable
 
         _store.SaveConfig();
         Dispose();
-        WpfApplication.Current.Shutdown();
+        return true;
     }
 
     private void AppendImageToNote(NoteDocument doc, string relativeAssetPath)
@@ -940,47 +1072,13 @@ public sealed class WorkspaceController : IDisposable
 
     private void EnsureStarterNotesIfEmpty()
     {
-        if (Directory.EnumerateFiles(_store.Paths.NotesDirectory, "*.md").Any())
+        if (Directory.EnumerateFiles(_store.Paths.NotesDirectory, "*.md", SearchOption.AllDirectories).Any())
             return;
 
-        var n1 = _store.CreateNote("后端接口重构", "engineering", withCheckpointSkeleton: false);
-        n1.Status = NoteStatus.WaitingReview;
-        n1.NextAction = "确认字段兼容性后合并分支并运行回归测试";
-        n1.BlockedBy = "等待接口变更评审意见";
-        n1.RemindAt = DateTimeOffset.Now.AddDays(1).Date.AddHours(10);
-        n1.Body = "已完成 **核心路由拆分** 与单元测试，构建全部通过。\n\n- [x] 整理新旧响应字段对照表 (2026-12-29)\n- [ ] 按评审意见微调分页参数\n- [ ] 执行全量回归验证\n\n| 事项 | 进度 | 备注 |\n| --- | --- | --- |\n| 路由拆分 | 已完成 | 构建通过 |\n| 兼容性评审 | 待审核 | 等待接口评审意见 |";
-        _store.SaveNote(n1, updateTimestamp: false);
-
-        var n2 = _store.CreateNote("模型推理延迟压测", "research", withCheckpointSkeleton: false);
-        n2.Status = NoteStatus.WaitingQuota;
-        n2.NextAction = "额度恢复后继续执行第 3 组批量基准对比";
-        n2.BlockedBy = "计算额度恢复";
-        n2.Body = "前两组实验数据已归档，恢复后直接补跑第 3 组。\n\n- [x] 整理基线脚本 (2026-12-28)\n- [ ] 补跑第 3 组吞吐测试";
-        _store.SaveNote(n2, updateTimestamp: false);
-
-        var n3 = _store.CreateNote("系统论文速记", "research", withCheckpointSkeleton: false);
-        n3.Status = NoteStatus.InProgress;
-        n3.NextAction = "复核第 4 节实验配置并记录对比表";
-        n3.Body = "重点关注低内存数据结构与增量同步策略。\n\n- [x] 提炼问题定义 (2026-12-29)\n- [ ] 补充与现有方案的差异对比";
-        _store.SaveNote(n3, updateTimestamp: false);
-
-        var n4 = _store.CreateNote("同步回归脚本", "engineering", withCheckpointSkeleton: false);
-        n4.Status = NoteStatus.WaitingAgent;
-        n4.NextAction = "查看外部 Agent 产出的并发测试日志";
-        n4.BlockedBy = "等待脚本运行完成";
-        n4.Body = "可直接用任意文本编辑器或外部 Agent 修改底层文件，桌面端 1 秒内自动同步。\n\n| 检查项 | 状态 | 备注 |\n| --- | --- | --- |\n| 并发冲突阻塞 | 已验证 | 自动备份至 recovery/ |\n| 外部静默更新 | 进行中 | 等待 Agent 输出日志 |";
-        _store.SaveNote(n4, updateTimestamp: false);
-
-        var n5 = _store.CreateNote("季度里程碑材料", "operations", withCheckpointSkeleton: false);
-        n5.Status = NoteStatus.Paused;
-        n5.NextAction = "导出实测启动与内存基准数据表";
-        n5.Body = "- [ ] 汇总首轮性能实测报告";
-        _store.SaveNote(n5, updateTimestamp: false);
-
-        var n6 = _store.CreateNote("临时排查思路", projectId: null, withCheckpointSkeleton: false);
-        n6.Status = NoteStatus.InProgress;
-        n6.Body = "随手记一条自由草稿，可直接调整字体大小、颜色、加粗，或点击上方「○ 待办」「⊞ 表格」「📷 截图」。\n\n- [x] 验证草稿区随手创建 (2026-12-29)\n- [ ] 试试双击标题重命名与空白处自由拖动";
-        _store.SaveNote(n6, updateTimestamp: false);
+        var welcome = _store.CreateNote("欢迎使用 Lu-memo", projectId: null, withCheckpointSkeleton: false);
+        welcome.Status = NoteStatus.InProgress;
+        welcome.Body = "随手记一条自由草稿，点击上方工具栏可随时调整字号/颜色、添加 **○ 待办**、**⊞ 表格** 或按 `Ctrl+Alt+A` **内置截图与标注**。\n\n- [ ] 试试双击标题重命名，或点右上角 `—` 折叠为状态胶囊\n- [ ] 点击右上角「草稿 ▾ → 管理项目」按需创建自己的分组目录\n- [ ] 右键屏幕边缘收纳条或托盘图标，可切换主题、快捷键与工作区目录";
+        _store.SaveNote(welcome, updateTimestamp: false);
     }
 
     public void Dispose()
