@@ -126,7 +126,7 @@ public static partial class RichTextMarkdownConverter
         return string.Join("\n", lines);
     }
 
-    public static InlineUIContainer CreateCompactLinkChip(string label, string target, bool isImageLink, Action<string> onOpenTarget)
+    public static Border CreateLinkChipBorder(string label, string target, bool isImageLink, Action<string> onOpenTarget)
     {
         var border = new Border
         {
@@ -155,10 +155,24 @@ public static partial class RichTextMarkdownConverter
             onOpenTarget(capturedTarget);
         };
 
-        return new InlineUIContainer(border)
+        return border;
+    }
+
+    public static InlineUIContainer CreateCompactLinkChip(string label, string target, bool isImageLink, Action<string> onOpenTarget) =>
+        new(CreateLinkChipBorder(label, target, isImageLink, onOpenTarget))
         {
             BaselineAlignment = BaselineAlignment.Center
         };
+
+    public static void InsertChipAt(TextPointer insertionPosition, string label, string target, bool isImageLink, Action<string> onOpenTarget)
+    {
+        var pos = insertionPosition.GetInsertionPosition(LogicalDirection.Forward);
+        var border = CreateLinkChipBorder(label, target, isImageLink, onOpenTarget);
+        var container = new InlineUIContainer(border, pos)
+        {
+            BaselineAlignment = BaselineAlignment.Center
+        };
+        container.ElementEnd.InsertTextInRun(" ");
     }
 
     /// <summary>

@@ -255,7 +255,7 @@
                         <Button Content="○ 待办" Padding="6,2" Margin="0,0,3,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="添加圆形待办事项" Click="AddTodoButton_Click" Focusable="False" />
                         <Button Content="⊞ 表格" Padding="6,2" Margin="0,0,3,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="插入或追加一行自定义表格" Click="InsertTableButton_Click" Focusable="False" />
                         <Button x:Name="ToggleImagesButton" Content="▾ 图片" Padding="6,2" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="折叠 / 展开下方图片区" Click="ToggleImagesButton_Click" Focusable="False" Visibility="Collapsed" />
-                        <Button Content="📷 截图" Padding="7,2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" Foreground="#1D4ED8" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" ToolTip="内置框选与连续截图 (Alt+Shift+A)" Click="ContinuousCaptureButton_Click" Focusable="False">
+                        <Button Content="📷 截图" Padding="7,2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" Foreground="#1D4ED8" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" ToolTip="内置框选与连续截图 (Ctrl+Alt+A)" Click="ContinuousCaptureButton_Click" Focusable="False">
                             <Button.Resources>
                                 <Style TargetType="Border">
                                     <Setter Property="CornerRadius" Value="5" />
@@ -265,72 +265,140 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Row 3: Clean Apple-Notes Content Area (Rich Text + Circular Todos + Table + Divider & Clean Images) -->
+                <!-- Row 3: Split Text Area (Top) + Draggable Divider & Zoom Bar + Masonry Image Gallery (Bottom) -->
                 <Grid x:Name="BodyContainer" Grid.Row="3" Background="#FFFFFF">
-                    <ScrollViewer x:Name="VisualScroll"
-                                  VerticalScrollBarVisibility="Auto"
-                                  HorizontalScrollBarVisibility="Disabled"
-                                  Padding="15,12">
-                        <StackPanel>
-                            <!-- 1. Pure Rich Text Body (zero raw Markdown syntax; inline compact 🖼 图N links) -->
-                            <RichTextBox x:Name="ProseRichBox"
-                                         Background="Transparent"
-                                         BorderThickness="0"
-                                         FontFamily="Microsoft YaHei UI, Segoe UI"
-                                         FontSize="13.5"
-                                         Foreground="#1E293B"
-                                         MinHeight="72"
-                                         AcceptsReturn="True"
-                                         AcceptsTab="True"
-                                         VerticalScrollBarVisibility="Disabled"
-                                         PreviewKeyDown="ProseRichBox_PreviewKeyDown"
-                                         TextChanged="ProseRichBox_TextChanged"
-                                         SelectionChanged="ProseRichBox_SelectionChanged" />
+                    <Grid x:Name="VisualContentGrid">
+                        <Grid.RowDefinitions>
+                            <RowDefinition x:Name="TextSectionRow" Height="*" MinHeight="88" />
+                            <RowDefinition x:Name="SplitterRow" Height="Auto" />
+                            <RowDefinition x:Name="GallerySectionRow" Height="0" />
+                        </Grid.RowDefinitions>
 
-                            <!-- 2. Apple-Notes-Style Circular Todo List -->
-                            <StackPanel x:Name="TodoSectionPanel" Visibility="Collapsed" Margin="0,8,0,4">
-                                <StackPanel x:Name="TodoListPanel" />
-                                <DockPanel Margin="0,4,0,0">
-                                    <Button x:Name="CollapseDoneButton"
-                                            DockPanel.Dock="Right"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Foreground="#94A3B8"
-                                            FontSize="11"
-                                            Cursor="Hand"
-                                            Click="CollapseDoneButton_Click" />
-                                    <Button Content="+ 添加待办"
-                                            HorizontalAlignment="Left"
-                                            Background="Transparent"
-                                            BorderThickness="0"
-                                            Foreground="#64748B"
-                                            FontSize="11.5"
-                                            Cursor="Hand"
-                                            Click="AddTodoButton_Click" />
-                                </DockPanel>
-                            </StackPanel>
+                        <!-- Top: Rich Text + Circular Todos + Customizable Table -->
+                        <ScrollViewer x:Name="VisualScroll"
+                                      Grid.Row="0"
+                                      VerticalScrollBarVisibility="Auto"
+                                      HorizontalScrollBarVisibility="Disabled"
+                                      Padding="15,10,15,8">
+                            <StackPanel>
+                                <!-- 1. Pure Rich Text Body (accepts dragged gallery images to insert compact 图N pills) -->
+                                <RichTextBox x:Name="ProseRichBox"
+                                             Background="Transparent"
+                                             BorderThickness="0"
+                                             FontFamily="Microsoft YaHei UI, Segoe UI"
+                                             FontSize="13.5"
+                                             Foreground="#1E293B"
+                                             MinHeight="64"
+                                             AcceptsReturn="True"
+                                             AcceptsTab="True"
+                                             AllowDrop="True"
+                                             VerticalScrollBarVisibility="Disabled"
+                                             PreviewKeyDown="ProseRichBox_PreviewKeyDown"
+                                             PreviewDragOver="ProseRichBox_PreviewDragOver"
+                                             PreviewDrop="ProseRichBox_PreviewDrop"
+                                             TextChanged="ProseRichBox_TextChanged"
+                                             SelectionChanged="ProseRichBox_SelectionChanged" />
 
-                            <!-- 3. Apple-Notes-Style Customizable Grid Table -->
-                            <StackPanel x:Name="TableSectionPanel" Visibility="Collapsed" Margin="0,12,0,4">
-                                <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Background="#FFFFFF">
-                                    <Grid x:Name="EditableTableGrid" />
-                                </Border>
-                                <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                                    <Button Content="+ 行" Click="TableAddRow_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
-                                    <Button Content="+ 列" Click="TableAddCol_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
-                                    <Button Content="- 行" Click="TableRemoveRow_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
-                                    <Button Content="- 列" Click="TableRemoveCol_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,12,0" Cursor="Hand" />
-                                    <Button Content="删除表格" Click="TableDelete_Click" Background="Transparent" BorderThickness="0" Foreground="#DC2626" FontSize="11" Cursor="Hand" />
+                                <!-- 2. Apple-Notes-Style Circular Todo List -->
+                                <StackPanel x:Name="TodoSectionPanel" Visibility="Collapsed" Margin="0,8,0,4">
+                                    <StackPanel x:Name="TodoListPanel" />
+                                    <DockPanel Margin="0,4,0,0">
+                                        <Button x:Name="CollapseDoneButton"
+                                                DockPanel.Dock="Right"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Foreground="#94A3B8"
+                                                FontSize="11"
+                                                Cursor="Hand"
+                                                Click="CollapseDoneButton_Click" />
+                                        <Button Content="+ 添加待办"
+                                                HorizontalAlignment="Left"
+                                                Background="Transparent"
+                                                BorderThickness="0"
+                                                Foreground="#64748B"
+                                                FontSize="11.5"
+                                                Cursor="Hand"
+                                                Click="AddTodoButton_Click" />
+                                    </DockPanel>
+                                </StackPanel>
+
+                                <!-- 3. Apple-Notes-Style Customizable Grid Table -->
+                                <StackPanel x:Name="TableSectionPanel" Visibility="Collapsed" Margin="0,10,0,4">
+                                    <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Background="#FFFFFF">
+                                        <Grid x:Name="EditableTableGrid" />
+                                    </Border>
+                                    <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                        <Button Content="+ 行" Click="TableAddRow_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                        <Button Content="+ 列" Click="TableAddCol_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                        <Button Content="- 行" Click="TableRemoveRow_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                        <Button Content="- 列" Click="TableRemoveCol_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,12,0" Cursor="Hand" />
+                                        <Button Content="删除表格" Click="TableDelete_Click" Background="Transparent" BorderThickness="0" Foreground="#DC2626" FontSize="11" Cursor="Hand" />
+                                    </StackPanel>
                                 </StackPanel>
                             </StackPanel>
+                        </ScrollViewer>
 
-                            <!-- 4. Clean Thin Divider + Pure Images (no verbose title, no noisy filename!) -->
-                            <StackPanel x:Name="ImageGallerySection" Visibility="Collapsed" Margin="0,12,0,4">
-                                <Border Height="1" Background="#E2E8F0" Margin="0,0,0,10" />
-                                <WrapPanel x:Name="GalleryWrapPanel" />
-                            </StackPanel>
-                        </StackPanel>
-                    </ScrollViewer>
+                        <!-- Middle: Draggable Vertical Divider (GridSplitter) -->
+                        <GridSplitter x:Name="GallerySplitter"
+                                      Grid.Row="1"
+                                      Visibility="Collapsed"
+                                      Height="6"
+                                      HorizontalAlignment="Stretch"
+                                      VerticalAlignment="Center"
+                                      ResizeDirection="Rows"
+                                      ResizeBehavior="PreviousAndNext"
+                                      Background="Transparent"
+                                      Cursor="SizeNS"
+                                      ToolTip="上下拖动调节文字区与图片区高度">
+                            <GridSplitter.Template>
+                                <ControlTemplate TargetType="GridSplitter">
+                                    <Grid Background="Transparent">
+                                        <Border Height="1" Background="#E2E8F0" VerticalAlignment="Center" />
+                                        <Border Width="32" Height="3" CornerRadius="1.5" Background="#CBD5E1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    </Grid>
+                                </ControlTemplate>
+                            </GridSplitter.Template>
+                        </GridSplitter>
+
+                        <!-- Bottom: Masonry Auto-Packed Image Gallery + Compact Zoom Slider Bar -->
+                        <Grid x:Name="ImageGallerySection" Grid.Row="2" Visibility="Collapsed" Background="#FAFBFD">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <DockPanel Grid.Row="0" Margin="12,3,12,4">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="预览" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                    <Slider x:Name="ImageZoomSlider"
+                                            Width="84"
+                                            Minimum="100"
+                                            Maximum="340"
+                                            Value="185"
+                                            TickFrequency="15"
+                                            IsSnapToTickEnabled="False"
+                                            VerticalAlignment="Center"
+                                            ToolTip="拖动或 Ctrl+滚轮 调节图片预览大小"
+                                            ValueChanged="ImageZoomSlider_ValueChanged" />
+                                </StackPanel>
+                                <TextBlock Text="拖入正文生成标签 · 单击放大 · 双击原图 · 📌 钉到屏幕"
+                                           FontSize="10.5"
+                                           Foreground="#94A3B8"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+
+                            <ScrollViewer x:Name="GalleryScroll"
+                                          Grid.Row="1"
+                                          VerticalScrollBarVisibility="Auto"
+                                          HorizontalScrollBarVisibility="Disabled"
+                                          Padding="12,2,12,8"
+                                          SizeChanged="GalleryScroll_SizeChanged"
+                                          PreviewMouseWheel="GalleryScroll_PreviewMouseWheel">
+                                <Canvas x:Name="MasonryCanvas" HorizontalAlignment="Left" VerticalAlignment="Top" />
+                            </ScrollViewer>
+                        </Grid>
+                    </Grid>
 
                     <!-- Raw YAML + Markdown Source View (optional toggle for power users / Agent inspection) -->
                     <TextBox x:Name="RawSourceBox"

@@ -76,7 +76,7 @@ public sealed class HotkeyConfig
     public string ToggleOverview { get; set; } = "Ctrl+Alt+O";
 
     [JsonPropertyName("capture_screenshot")]
-    public string CaptureScreenshot { get; set; } = "Alt+Shift+A";
+    public string CaptureScreenshot { get; set; } = "Ctrl+Alt+A";
 }
 
 public sealed class RecoveryConfig

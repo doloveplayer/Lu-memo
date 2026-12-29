@@ -1,0 +1,84 @@
+<Window x:Class="LuMemo.App.Views.PinnedImageWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="False"
+        Background="#0F172A"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        KeyDown="Window_KeyDown"
+        MouseWheel="Window_MouseWheel">
+    <Grid x:Name="RootGrid"
+          MouseEnter="RootGrid_MouseEnter"
+          MouseLeave="RootGrid_MouseLeave"
+          MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
+          MouseRightButtonUp="RootGrid_MouseRightButtonUp">
+        <Border BorderBrush="#3B82F6" BorderThickness="1.5" Background="#0F172A">
+            <Image x:Name="PinnedImageView"
+                   Stretch="Uniform"
+                   RenderOptions.BitmapScalingMode="HighQuality" />
+        </Border>
+
+        <!-- Hover Overlay Chrome: Label + Close + Bottom-Left/Right Aspect-Preserving Resize Grips -->
+        <Grid x:Name="HoverOverlay" Visibility="Collapsed">
+            <Border Background="#CC0F172A"
+                    CornerRadius="4"
+                    Padding="6,2"
+                    Margin="6,6,0,0"
+                    HorizontalAlignment="Left"
+                    VerticalAlignment="Top"
+                    IsHitTestVisible="False">
+                <TextBlock x:Name="LabelText"
+                           Foreground="White"
+                           FontSize="11"
+                           FontWeight="SemiBold" />
+            </Border>
+
+            <Button Content="×"
+                    Width="22" Height="22"
+                    Margin="0,5,5,0"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Top"
+                    Background="#CC0F172A"
+                    Foreground="White"
+                    BorderThickness="0"
+                    FontSize="13"
+                    Cursor="Hand"
+                    ToolTip="关闭贴图 (Esc)"
+                    Click="CloseButton_Click" />
+
+            <!-- Bottom-Left Proportional Resize Grip -->
+            <Thumb Width="16" Height="16"
+                   HorizontalAlignment="Left"
+                   VerticalAlignment="Bottom"
+                   Cursor="SizeNESW"
+                   ToolTip="拖动缩放（也支持滚轮缩放）"
+                   DragDelta="BottomLeftThumb_DragDelta">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="#990F172A" CornerRadius="0,4,0,0">
+                            <Path Data="M 4,5 L 11,12 M 4,9 L 7,12" Stroke="#E2E8F0" StrokeThickness="1.4" />
+                        </Border>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+
+            <!-- Bottom-Right Proportional Resize Grip -->
+            <Thumb Width="16" Height="16"
+                   HorizontalAlignment="Right"
+                   VerticalAlignment="Bottom"
+                   Cursor="SizeNWSE"
+                   ToolTip="拖动缩放（也支持滚轮缩放）"
+                   DragDelta="BottomRightThumb_DragDelta">
+                <Thumb.Template>
+                    <ControlTemplate TargetType="Thumb">
+                        <Border Background="#990F172A" CornerRadius="4,0,0,0">
+                            <Path Data="M 12,5 L 5,12 M 12,9 L 9,12" Stroke="#E2E8F0" StrokeThickness="1.4" />
+                        </Border>
+                    </ControlTemplate>
+                </Thumb.Template>
+            </Thumb>
+        </Grid>
+    </Grid>
+</Window>

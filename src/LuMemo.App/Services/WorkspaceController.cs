@@ -23,6 +23,7 @@ public sealed class WorkspaceController : IDisposable
     private readonly TrayManager _tray;
     private readonly List<NoteDocument> _notes = [];
     private readonly Dictionary<string, StickyNoteWindow> _openWindows = new(StringComparer.OrdinalIgnoreCase);
+    private readonly List<PinnedImageWindow> _pinnedImages = [];
 
     private EdgeDockWindow? _dockWindow;
     private OverviewWindow? _overviewWindow;
@@ -294,7 +295,7 @@ public sealed class WorkspaceController : IDisposable
             {
                 OpenNote(target.Id);
                 if (_openWindows.TryGetValue(target.Id, out var win))
-                    win.ReloadFromDocument(target);
+                    win.RevealImagesAfterCapture(target);
             }
         }
         finally
@@ -369,12 +370,22 @@ public sealed class WorkspaceController : IDisposable
         RefreshDockAndOverview();
     }
 
+    public void PinImageToScreen(string fullPath, string label, double initialWidth, double initialHeight, Point? spawnTopLeft = null)
+    {
+        var win = new PinnedImageWindow(fullPath, label, initialWidth, initialHeight, spawnTopLeft);
+        _pinnedImages.Add(win);
+        win.Closed += (_, _) => _pinnedImages.Remove(win);
+        win.Show();
+    }
+
     public void ExitApplication()
     {
         if (_isShuttingDown)
             return;
         _isShuttingDown = true;
 
+        foreach (var pin in _pinnedImages.ToList())
+            pin.Close();
         foreach (var win in _openWindows.Values.ToList())
             win.FlushAndClose();
 
@@ -385,14 +396,11 @@ public sealed class WorkspaceController : IDisposable
 
     private void AppendImageToNote(NoteDocument doc, string relativeAssetPath)
     {
+        // Place newly captured screenshots cleanly into the bottom image gallery ONLY
+        // (do not spam prose text; user drags images into text whenever they want an inline 图N link).
         var structured = StructuredBodyCodec.Parse(doc.Body);
         string label = $"图{structured.Images.Count + 1}";
         structured.Images.Add(new GalleryImageItem { Label = label, RelativePath = relativeAssetPath });
-
-        string linkToken = $"[{label}]({relativeAssetPath})";
-        structured.ProseMarkdown = string.IsNullOrWhiteSpace(structured.ProseMarkdown)
-            ? linkToken
-            : $"{structured.ProseMarkdown.TrimEnd()} {linkToken}";
 
         doc.Body = StructuredBodyCodec.Serialize(structured, doc.LineEnding);
         SaveNote(doc);

@@ -5,13 +5,14 @@ using System.Windows.Input;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using LuMemo.App.Win32;
 
 namespace LuMemo.App.Capture;
 
 /// <summary>
-/// Pure Win32 BitBlt + WPF BitmapSource region and continuous multi-screenshot overlay.
-/// Zero WinForms/GDI+ dependencies; releases frozen desktop bitmap immediately on close.
+/// High-FPS opaque Win32 BitBlt + 4-rectangle dim mask region and continuous multi-screenshot overlay.
+/// Avoids AllowsTransparency and CombinedGeometry so dragging stays silky smooth even in SoftwareOnly mode.
 /// </summary>
 public partial class ScreenCaptureOverlay : Window
 {
@@ -83,7 +84,7 @@ public partial class ScreenCaptureOverlay : Window
             _dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
         }
 
-        UpdateDimMask(Rect.Empty);
+        UpdateFourRectDimMask(Rect.Empty);
 
         double primaryCenterDip = (SystemParameters.PrimaryScreenWidth / 2.0) - Left;
         TopHud.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -130,7 +131,7 @@ public partial class ScreenCaptureOverlay : Window
         var rectDip = MakeRect(_dragStartDip, e.GetPosition(OverlayCanvas));
         SelectionBorder.Visibility = Visibility.Collapsed;
         DimensionBadge.Visibility = Visibility.Collapsed;
-        UpdateDimMask(Rect.Empty);
+        UpdateFourRectDimMask(Rect.Empty);
 
         if (rectDip.Width < 8 || rectDip.Height < 8 || _desktopSnapshot == null)
             return;
@@ -149,7 +150,7 @@ public partial class ScreenCaptureOverlay : Window
         _onRegionCaptured(ms.ToArray());
         _capturedCount++;
 
-        CaptureCountText.Text = $"连续截图模式 · 已自动存入 {_capturedCount} 张 → 当前便笺";
+        CaptureCountText.Text = $"连续截图模式 · 已存入图片栏 {_capturedCount} 张";
     }
 
     private void RootGrid_MouseRightButtonUp(object sender, MouseButtonEventArgs e)
@@ -160,7 +161,7 @@ public partial class ScreenCaptureOverlay : Window
             RootGrid.ReleaseMouseCapture();
             SelectionBorder.Visibility = Visibility.Collapsed;
             DimensionBadge.Visibility = Visibility.Collapsed;
-            UpdateDimMask(Rect.Empty);
+            UpdateFourRectDimMask(Rect.Empty);
             return;
         }
 
@@ -192,19 +193,41 @@ public partial class ScreenCaptureOverlay : Window
         Canvas.SetLeft(DimensionBadge, rect.X);
         Canvas.SetTop(DimensionBadge, Math.Max(4, rect.Y - 28));
 
-        UpdateDimMask(rect);
+        UpdateFourRectDimMask(rect);
     }
 
-    private void UpdateDimMask(Rect hole)
+    private void UpdateFourRectDimMask(Rect hole)
     {
-        var full = new RectangleGeometry(new Rect(0, 0, ActualWidth > 0 ? ActualWidth : Width, ActualHeight > 0 ? ActualHeight : Height));
+        double totalW = ActualWidth > 0 ? ActualWidth : Width;
+        double totalH = ActualHeight > 0 ? ActualHeight : Height;
+
         if (hole.IsEmpty || hole.Width <= 0 || hole.Height <= 0)
         {
-            DimMaskPath.Data = full;
+            SetRect(TopDim, 0, 0, totalW, totalH);
+            SetRect(BottomDim, 0, 0, 0, 0);
+            SetRect(LeftDim, 0, 0, 0, 0);
+            SetRect(RightDim, 0, 0, 0, 0);
             return;
         }
 
-        DimMaskPath.Data = new CombinedGeometry(GeometryCombineMode.Exclude, full, new RectangleGeometry(hole));
+        double x = Math.Clamp(hole.X, 0, totalW);
+        double y = Math.Clamp(hole.Y, 0, totalH);
+        double right = Math.Clamp(hole.Right, x, totalW);
+        double bottom = Math.Clamp(hole.Bottom, y, totalH);
+        double h = bottom - y;
+
+        SetRect(TopDim, 0, 0, totalW, y);
+        SetRect(BottomDim, 0, bottom, totalW, Math.Max(0, totalH - bottom));
+        SetRect(LeftDim, 0, y, x, h);
+        SetRect(RightDim, right, y, Math.Max(0, totalW - right), h);
+    }
+
+    private static void SetRect(Rectangle r, double left, double top, double width, double height)
+    {
+        Canvas.SetLeft(r, left);
+        Canvas.SetTop(r, top);
+        r.Width = Math.Max(0, width);
+        r.Height = Math.Max(0, height);
     }
 
     private static Rect MakeRect(Point a, Point b) =>

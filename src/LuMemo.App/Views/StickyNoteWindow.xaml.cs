@@ -39,12 +39,33 @@ public partial class StickyNoteWindow : Window
     private StructuredNoteBody _structured = new();
     private bool _suppressEvents;
     private bool _isDirty;
+    private const string ImageChipDragFormat = "LuMemoImageChip";
+
+    private sealed class MasonryCardEntry
+    {
+        public required Grid Card { get; init; }
+        public required Image ImageView { get; init; }
+        public required string RelativePath { get; init; }
+        public required string FullPath { get; init; }
+        public required string Label { get; init; }
+        public required double AspectRatio { get; init; }
+        public double CurrentWidth { get; set; }
+        public double CurrentHeight { get; set; }
+    }
+
     private bool _isPinned;
     private bool _isFolded;
     private bool _collapseCompletedTodos;
     private bool _isImagesCollapsed;
     private bool _isRawMode;
-    private readonly List<Image> _galleryImages = [];
+    private double _savedGalleryHeight = 215;
+    private string? _expandedImagePath;
+    private readonly List<MasonryCardEntry> _masonryCards = [];
+    private readonly Dictionary<string, double> _perImageWidthOverride = new(StringComparer.OrdinalIgnoreCase);
+    private readonly DispatcherTimer _singleClickTimer;
+    private string? _pendingSingleClickPath;
+    private Point? _galleryDragStart;
+    private MasonryCardEntry? _galleryDragCandidate;
     private double _expandedHeight = 560;
     private double _currentFontSize = RichTextMarkdownConverter.DefaultFontSize;
     private string _currentColorHex = "#2563EB";
@@ -64,6 +85,21 @@ public partial class StickyNoteWindow : Window
             CommitSave();
         };
 
+        _singleClickTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(210) };
+        _singleClickTimer.Tick += (_, _) =>
+        {
+            _singleClickTimer.Stop();
+            if (_pendingSingleClickPath != null)
+            {
+                string path = _pendingSingleClickPath;
+                _pendingSingleClickPath = null;
+                _expandedImagePath = string.Equals(_expandedImagePath, path, StringComparison.OrdinalIgnoreCase)
+                    ? null
+                    : path;
+                ArrangeMasonryGallery();
+            }
+        };
+
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: false);
 
         ReloadFromDocument(doc);
@@ -72,6 +108,12 @@ public partial class StickyNoteWindow : Window
 
     public bool IsPinned => _isPinned;
     public bool IsFolded => _isFolded;
+
+    public void RevealImagesAfterCapture(NoteDocument freshDoc)
+    {
+        _isImagesCollapsed = false;
+        ReloadFromDocument(freshDoc);
+    }
 
     public void ReloadFromDocument(NoteDocument freshDoc)
     {
@@ -456,59 +498,54 @@ public partial class StickyNoteWindow : Window
 
     #endregion
 
-    #region Clean Divider & Responsive Pure Image Gallery
+    #region Masonry Auto-Packing Gallery, Inline Zoom, Pin-to-Screen & Drag-to-Text
 
-    private (double TargetWidth, double TargetHeight) ComputeResponsiveImageBounds()
-    {
-        double winW = ActualWidth > 0 ? ActualWidth : Width;
-        // Subtract window margins + ScrollViewer padding + scrollbar buffer
-        double available = Math.Max(220, winW - 62);
-        // 1 column when narrow, 2 columns at normal/wide width — scales smoothly with window width!
-        int columns = available >= 340 ? 2 : 1;
-        double gap = (columns - 1) * 10;
-        double itemW = Math.Max(140, (available - gap) / columns - 4);
-        double itemH = Math.Round(itemW * 0.72);
-        return (itemW, itemH);
-    }
-
-    private void UpdateGalleryImageSizes()
-    {
-        if (_galleryImages.Count == 0)
-            return;
-        var (w, h) = ComputeResponsiveImageBounds();
-        foreach (var img in _galleryImages)
-        {
-            img.Width = w;
-            img.MaxHeight = h;
-        }
-    }
-
-    private void UpdateToggleImagesButton(int imageCount)
+    private void UpdateGallerySectionVisibility(int imageCount)
     {
         if (imageCount <= 0)
         {
             ToggleImagesButton.Visibility = Visibility.Collapsed;
+            GallerySplitter.Visibility = Visibility.Collapsed;
+            ImageGallerySection.Visibility = Visibility.Collapsed;
+            GallerySectionRow.MinHeight = 0;
+            GallerySectionRow.Height = new GridLength(0);
             return;
         }
+
         ToggleImagesButton.Visibility = Visibility.Visible;
         ToggleImagesButton.Content = _isImagesCollapsed ? $"▸ 图片({imageCount})" : $"▾ 图片({imageCount})";
         ToggleImagesButton.Foreground = RichTextMarkdownConverter.BrushFromHex(_isImagesCollapsed ? "#1D4ED8" : "#334155");
+
+        if (_isImagesCollapsed)
+        {
+            if (GallerySectionRow.Height.IsAbsolute && GallerySectionRow.Height.Value >= 80)
+                _savedGalleryHeight = GallerySectionRow.Height.Value;
+            GallerySplitter.Visibility = Visibility.Collapsed;
+            ImageGallerySection.Visibility = Visibility.Collapsed;
+            GallerySectionRow.MinHeight = 0;
+            GallerySectionRow.Height = new GridLength(0);
+        }
+        else
+        {
+            GallerySplitter.Visibility = Visibility.Visible;
+            ImageGallerySection.Visibility = Visibility.Visible;
+            GallerySectionRow.MinHeight = 84;
+            if (GallerySectionRow.Height.Value <= 10)
+                GallerySectionRow.Height = new GridLength(Math.Clamp(_savedGalleryHeight, 120, Math.Max(160, ActualHeight * 0.55)));
+        }
     }
 
     private void RebuildImageGallery()
     {
-        GalleryWrapPanel.Children.Clear();
-        _galleryImages.Clear();
+        MasonryCanvas.Children.Clear();
+        _masonryCards.Clear();
 
         if (_structured.Images.Count == 0)
         {
-            ImageGallerySection.Visibility = Visibility.Collapsed;
-            UpdateToggleImagesButton(0);
+            _expandedImagePath = null;
+            UpdateGallerySectionVisibility(0);
             return;
         }
-
-        var (targetW, targetH) = ComputeResponsiveImageBounds();
-        int shown = 0;
 
         for (int i = 0; i < _structured.Images.Count; i++)
         {
@@ -519,47 +556,99 @@ public partial class StickyNoteWindow : Window
 
             try
             {
-                // Higher crisp decode width (760px) so images stay razor-sharp when enlarged by resizing window
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.DecodePixelWidth = 760;
+                bmp.DecodePixelWidth = 840;
                 bmp.UriSource = new Uri(fullPath);
                 bmp.EndInit();
                 bmp.Freeze();
 
-                var container = new Grid { Margin = new Thickness(0, 0, 8, 8) };
+                double aspect = bmp.PixelHeight > 0 ? Math.Clamp((double)bmp.PixelWidth / bmp.PixelHeight, 0.35, 4.5) : 1.5;
 
                 var imgControl = new Image
                 {
                     Source = bmp,
-                    Width = targetW,
-                    MaxHeight = targetH,
                     Stretch = Stretch.Uniform
                 };
                 RenderOptions.SetBitmapScalingMode(imgControl, BitmapScalingMode.HighQuality);
-                _galleryImages.Add(imgControl);
+
+                var card = new Grid();
+                var entry = new MasonryCardEntry
+                {
+                    Card = card,
+                    ImageView = imgControl,
+                    RelativePath = imgItem.RelativePath,
+                    FullPath = fullPath,
+                    Label = imgItem.Label,
+                    AspectRatio = aspect
+                };
 
                 var imgBorder = new Border
                 {
-                    BorderBrush = RichTextMarkdownConverter.BrushFromHex("#E2E8F0"),
+                    BorderBrush = RichTextMarkdownConverter.BrushFromHex("#CBD5E1"),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(7),
                     ClipToBounds = true,
-                    Background = RichTextMarkdownConverter.BrushFromHex("#F8FAFC"),
+                    Background = RichTextMarkdownConverter.BrushFromHex("#0F172A"),
                     Cursor = Cursors.Hand,
-                    ToolTip = $"{imgItem.Label} · 点击由 Windows 默认照片查看器打开",
+                    ToolTip = $"{imgItem.Label} · 按住拖进正文嵌入标签 · 单击放大 · 双击系统原图",
                     Child = imgControl
                 };
 
-                string capturedFull = fullPath;
-                imgBorder.MouseLeftButtonUp += (_, _) => OpenWithSystemShell(capturedFull);
-                container.Children.Add(imgBorder);
-
-                // Tiny clean tag badge in top-left corner (图1 / 图2)
-                container.Children.Add(new Border
+                // Clean zero-conflict gesture handling: Drag > 6px => embed in prose; Single-Click => inline expand; Double-Click => Windows Photos
+                imgBorder.MouseLeftButtonDown += (_, e) =>
                 {
-                    Background = RichTextMarkdownConverter.BrushFromHex("#B80F172A"),
+                    if (e.ClickCount == 2)
+                    {
+                        _singleClickTimer.Stop();
+                        _pendingSingleClickPath = null;
+                        _galleryDragStart = null;
+                        _galleryDragCandidate = null;
+                        e.Handled = true;
+                        OpenWithSystemShell(entry.FullPath);
+                        return;
+                    }
+
+                    _galleryDragStart = e.GetPosition(this);
+                    _galleryDragCandidate = entry;
+                };
+
+                imgBorder.MouseMove += (_, e) =>
+                {
+                    if (e.LeftButton != MouseButtonState.Pressed || _galleryDragStart == null || !ReferenceEquals(_galleryDragCandidate, entry))
+                        return;
+
+                    var cur = e.GetPosition(this);
+                    if (Math.Abs(cur.X - _galleryDragStart.Value.X) > 6 || Math.Abs(cur.Y - _galleryDragStart.Value.Y) > 6)
+                    {
+                        _singleClickTimer.Stop();
+                        _pendingSingleClickPath = null;
+                        _galleryDragStart = null;
+                        _galleryDragCandidate = null;
+                        var data = new DataObject(ImageChipDragFormat, $"{entry.Label}|{entry.RelativePath}");
+                        DragDrop.DoDragDrop(imgBorder, data, DragDropEffects.Copy);
+                    }
+                };
+
+                imgBorder.MouseLeftButtonUp += (_, e) =>
+                {
+                    if (ReferenceEquals(_galleryDragCandidate, entry))
+                    {
+                        _galleryDragStart = null;
+                        _galleryDragCandidate = null;
+                        _pendingSingleClickPath = entry.RelativePath;
+                        _singleClickTimer.Stop();
+                        _singleClickTimer.Start();
+                    }
+                };
+
+                card.Children.Add(imgBorder);
+
+                // Top-left label badge (图1 / 图2)
+                card.Children.Add(new Border
+                {
+                    Background = RichTextMarkdownConverter.BrushFromHex("#BF0F172A"),
                     CornerRadius = new CornerRadius(4),
                     Padding = new Thickness(5, 1, 5, 1),
                     Margin = new Thickness(5, 5, 0, 0),
@@ -575,53 +664,96 @@ public partial class StickyNoteWindow : Window
                     }
                 });
 
-                // Subtle remove button in top-right corner (syncs both gallery & inline text pills!)
+                // Top-right action strip: 📌 Pin-to-Screen + × Remove
+                var topRightBar = new StackPanel
+                {
+                    Orientation = Orientation.Horizontal,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Margin = new Thickness(0, 4, 4, 0)
+                };
+
+                var pinImgBtn = new Button
+                {
+                    Content = "📌",
+                    Width = 20,
+                    Height = 19,
+                    Margin = new Thickness(0, 0, 3, 0),
+                    Background = RichTextMarkdownConverter.BrushFromHex("#BF0F172A"),
+                    Foreground = Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 10,
+                    Cursor = Cursors.Hand,
+                    ToolTip = "以当前预览尺寸钉到屏幕置顶（独立缩放、不受便笺缩放影响）"
+                };
+                pinImgBtn.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    double pinW = entry.CurrentWidth > 40 ? entry.CurrentWidth : imgBorder.ActualWidth;
+                    double pinH = entry.CurrentHeight > 30 ? entry.CurrentHeight : imgBorder.ActualHeight;
+                    var spawn = new Point(Math.Max(20, Left - pinW - 14), Top + 40);
+                    _controller.PinImageToScreen(entry.FullPath, entry.Label, pinW, pinH, spawn);
+                };
+                topRightBar.Children.Add(pinImgBtn);
+
                 string capturedRelPath = imgItem.RelativePath;
                 var removeBtn = new Button
                 {
                     Content = "×",
-                    Width = 18,
-                    Height = 18,
-                    Margin = new Thickness(0, 4, 4, 0),
-                    HorizontalAlignment = HorizontalAlignment.Right,
-                    VerticalAlignment = VerticalAlignment.Top,
-                    Background = RichTextMarkdownConverter.BrushFromHex("#AA0F172A"),
+                    Width = 19,
+                    Height = 19,
+                    Background = RichTextMarkdownConverter.BrushFromHex("#BF0F172A"),
                     Foreground = Brushes.White,
                     BorderThickness = new Thickness(0),
-                    FontSize = 11,
+                    FontSize = 11.5,
                     Cursor = Cursors.Hand,
-                    ToolTip = "移除图片并同步清除正文内标签（原图保留在 assets/）"
+                    ToolTip = "移除图片并同步清除正文标签（原图保留在 assets/）"
                 };
                 removeBtn.Click += (_, e) =>
                 {
                     e.Handled = true;
-                    _suppressEvents = true;
-                    try
-                    {
-                        RichTextMarkdownConverter.RemoveInlineImageChips(ProseRichBox.Document, capturedRelPath);
-                        _structured.Images.RemoveAll(x => string.Equals(x.RelativePath, capturedRelPath, StringComparison.OrdinalIgnoreCase));
-
-                        // Renumber remaining images sequentially (图1, 图2, ...) and sync inline chips
-                        var labelMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-                        for (int idx = 0; idx < _structured.Images.Count; idx++)
-                        {
-                            string newLabel = $"图{idx + 1}";
-                            _structured.Images[idx].Label = newLabel;
-                            labelMap[_structured.Images[idx].RelativePath] = newLabel;
-                        }
-                        RichTextMarkdownConverter.RelabelInlineImageChips(ProseRichBox.Document, labelMap);
-                    }
-                    finally
-                    {
-                        _suppressEvents = false;
-                    }
-                    RebuildImageGallery();
-                    ScheduleAutoSave();
+                    RemoveGalleryImage(capturedRelPath);
                 };
-                container.Children.Add(removeBtn);
+                topRightBar.Children.Add(removeBtn);
+                card.Children.Add(topRightBar);
 
-                GalleryWrapPanel.Children.Add(container);
-                shown++;
+                // Bottom-right individual image resize handle (decoupled from drag-to-text!)
+                var resizeThumb = new Thumb
+                {
+                    Width = 14,
+                    Height = 14,
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Cursor = Cursors.SizeNWSE,
+                    ToolTip = "拖动单独调整此图预览大小"
+                };
+                var thumbTemplate = new ControlTemplate(typeof(Thumb));
+                var bgFactory = new FrameworkElementFactory(typeof(Border));
+                bgFactory.SetValue(Border.BackgroundProperty, RichTextMarkdownConverter.BrushFromHex("#990F172A"));
+                bgFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(4, 0, 6, 0));
+                var gripText = new FrameworkElementFactory(typeof(TextBlock));
+                gripText.SetValue(TextBlock.TextProperty, "◢");
+                gripText.SetValue(TextBlock.FontSizeProperty, 8.5);
+                gripText.SetValue(TextBlock.ForegroundProperty, Brushes.White);
+                gripText.SetValue(TextBlock.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+                gripText.SetValue(TextBlock.VerticalAlignmentProperty, VerticalAlignment.Center);
+                bgFactory.AppendChild(gripText);
+                thumbTemplate.VisualTree = bgFactory;
+                resizeThumb.Template = thumbTemplate;
+
+                resizeThumb.DragDelta += (_, e) =>
+                {
+                    _expandedImagePath = null;
+                    double baseW = entry.CurrentWidth > 40 ? entry.CurrentWidth : ImageZoomSlider.Value;
+                    double maxW = Math.Max(200, GetGalleryAvailableWidth());
+                    double nextW = Math.Clamp(baseW + e.HorizontalChange, 95, maxW);
+                    _perImageWidthOverride[entry.RelativePath] = nextW;
+                    ArrangeMasonryGallery();
+                };
+                card.Children.Add(resizeThumb);
+
+                _masonryCards.Add(entry);
+                MasonryCanvas.Children.Add(card);
             }
             catch
             {
@@ -629,34 +761,139 @@ public partial class StickyNoteWindow : Window
             }
         }
 
-        UpdateToggleImagesButton(shown);
-        ImageGallerySection.Visibility = shown > 0 && !_isImagesCollapsed ? Visibility.Visible : Visibility.Collapsed;
+        UpdateGallerySectionVisibility(_masonryCards.Count);
+        Dispatcher.BeginInvoke(ArrangeMasonryGallery, DispatcherPriority.Loaded);
     }
 
-    #endregion
-
-    private void InsertImageAtCaret(string relativeAssetPath)
+    private void RemoveGalleryImage(string relativePath)
     {
-        string label = $"图{_structured.Images.Count + 1}";
-        _structured.Images.Add(new GalleryImageItem { Label = label, RelativePath = relativeAssetPath });
-
-        // Insert a compact clickable inline pill (🖼 图1) right into the rich text prose
-        var chip = RichTextMarkdownConverter.CreateCompactLinkChip(label, relativeAssetPath, isImageLink: true, OpenRelativeOrAbsoluteTarget);
-        var caret = ProseRichBox.CaretPosition;
-        var para = caret.Paragraph;
-        if (para == null)
+        _suppressEvents = true;
+        try
         {
-            para = new Paragraph { Margin = new Thickness(0, 0, 0, 5), LineHeight = 22 };
-            ProseRichBox.Document.Blocks.Add(para);
+            RichTextMarkdownConverter.RemoveInlineImageChips(ProseRichBox.Document, relativePath);
+            _structured.Images.RemoveAll(x => string.Equals(x.RelativePath, relativePath, StringComparison.OrdinalIgnoreCase));
+            _perImageWidthOverride.Remove(relativePath);
+            if (string.Equals(_expandedImagePath, relativePath, StringComparison.OrdinalIgnoreCase))
+                _expandedImagePath = null;
+
+            var labelMap = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+            for (int idx = 0; idx < _structured.Images.Count; idx++)
+            {
+                string newLabel = $"图{idx + 1}";
+                _structured.Images[idx].Label = newLabel;
+                labelMap[_structured.Images[idx].RelativePath] = newLabel;
+            }
+            RichTextMarkdownConverter.RelabelInlineImageChips(ProseRichBox.Document, labelMap);
         }
-
-        para.Inlines.Add(chip);
-        para.Inlines.Add(new Run(" "));
-        ProseRichBox.CaretPosition = para.ContentEnd;
-
+        finally
+        {
+            _suppressEvents = false;
+        }
         RebuildImageGallery();
         ScheduleAutoSave();
     }
+
+    private double GetGalleryAvailableWidth()
+    {
+        double vp = GalleryScroll.ViewportWidth;
+        if (vp > 60)
+            return Math.Max(140, vp - 24);
+        double winW = ActualWidth > 0 ? ActualWidth : Width;
+        return Math.Max(160, winW - 58);
+    }
+
+    /// <summary>
+    /// Masonry auto-packing layout: fills shortest column first with exact real aspect ratio
+    /// (zero text cropping, flush edge-to-edge width, supports single-click full-width inline expand
+    /// and individual corner-dragged multi-column span).
+    /// </summary>
+    private void ArrangeMasonryGallery()
+    {
+        if (_masonryCards.Count == 0 || ImageGallerySection.Visibility != Visibility.Visible)
+            return;
+
+        const double gap = 8.0;
+        double availW = GetGalleryAvailableWidth();
+        double sliderTarget = ImageZoomSlider?.Value ?? 185.0;
+
+        int colCount = Math.Clamp((int)Math.Floor((availW + gap) / (sliderTarget + gap)), 1, 5);
+        double colW = (availW - gap * (colCount - 1)) / colCount;
+        var colHeights = new double[colCount];
+
+        foreach (var entry in _masonryCards)
+        {
+            bool isExpanded = string.Equals(_expandedImagePath, entry.RelativePath, StringComparison.OrdinalIgnoreCase);
+
+            double cardW;
+            int span = 1;
+
+            if (isExpanded)
+            {
+                cardW = availW;
+                span = colCount;
+            }
+            else if (_perImageWidthOverride.TryGetValue(entry.RelativePath, out double customW))
+            {
+                cardW = Math.Clamp(customW, 95, availW);
+                span = Math.Clamp((int)Math.Ceiling((cardW + gap) / (colW + gap)), 1, colCount);
+            }
+            else
+            {
+                cardW = colW;
+                span = 1;
+            }
+
+            // Pick shortest column (or shortest contiguous span if multi-column)
+            int bestCol = 0;
+            double bestY = double.MaxValue;
+            for (int c = 0; c <= colCount - span; c++)
+            {
+                double spanTop = 0;
+                for (int k = 0; k < span; k++)
+                    spanTop = Math.Max(spanTop, colHeights[c + k]);
+
+                if (spanTop < bestY)
+                {
+                    bestY = spanTop;
+                    bestCol = c;
+                }
+            }
+
+            double cardH = Math.Max(52, Math.Round(cardW / entry.AspectRatio));
+            // Cap ultra-tall images slightly unless explicitly expanded inline
+            if (!isExpanded && cardH > cardW * 2.0)
+                cardH = Math.Round(cardW * 2.0);
+
+            double left = bestCol * (colW + gap);
+            entry.Card.Width = cardW;
+            entry.Card.Height = cardH;
+            entry.ImageView.Width = cardW - 2;
+            entry.ImageView.Height = cardH - 2;
+            entry.CurrentWidth = cardW;
+            entry.CurrentHeight = cardH;
+
+            Canvas.SetLeft(entry.Card, left);
+            Canvas.SetTop(entry.Card, bestY);
+
+            double newBottom = bestY + cardH + gap;
+            for (int k = 0; k < span; k++)
+                colHeights[bestCol + k] = newBottom;
+        }
+
+        MasonryCanvas.Width = availW;
+        MasonryCanvas.Height = Math.Max(40, colHeights.Max());
+    }
+
+    private void AddImageToGalleryOnly(string relativeAssetPath)
+    {
+        string label = $"图{_structured.Images.Count + 1}";
+        _structured.Images.Add(new GalleryImageItem { Label = label, RelativePath = relativeAssetPath });
+        _isImagesCollapsed = false;
+        RebuildImageGallery();
+        ScheduleAutoSave();
+    }
+
+    #endregion
 
     private void OpenRelativeOrAbsoluteTarget(string target)
     {
@@ -990,11 +1227,44 @@ public partial class StickyNoteWindow : Window
                     encoder.Save(ms);
 
                     string relPath = _controller.Store.SaveImageBytes(ms.ToArray());
-                    InsertImageAtCaret(relPath);
+                    AddImageToGalleryOnly(relPath);
                     CommitSave();
                 }
             }
         }
+    }
+
+    private void ProseRichBox_PreviewDragOver(object sender, DragEventArgs e)
+    {
+        if (e.Data.GetDataPresent(ImageChipDragFormat))
+        {
+            e.Effects = DragDropEffects.Copy;
+            e.Handled = true;
+            var pt = e.GetPosition(ProseRichBox);
+            var tp = ProseRichBox.GetPositionFromPoint(pt, snapToText: true);
+            if (tp != null)
+            {
+                ProseRichBox.CaretPosition = tp;
+                ProseRichBox.Focus();
+            }
+        }
+    }
+
+    private void ProseRichBox_PreviewDrop(object sender, DragEventArgs e)
+    {
+        if (!e.Data.GetDataPresent(ImageChipDragFormat) || e.Data.GetData(ImageChipDragFormat) is not string payload)
+            return;
+
+        e.Handled = true;
+        int sep = payload.IndexOf('|');
+        if (sep <= 0) return;
+
+        string label = payload[..sep];
+        string relPath = payload[(sep + 1)..];
+        var pt = e.GetPosition(ProseRichBox);
+        var dropPos = ProseRichBox.GetPositionFromPoint(pt, snapToText: true) ?? ProseRichBox.CaretPosition;
+        RichTextMarkdownConverter.InsertChipAt(dropPos, label, relPath, isImageLink: true, OpenRelativeOrAbsoluteTarget);
+        ScheduleAutoSave();
     }
 
     private void Window_PreviewDragOver(object sender, DragEventArgs e)
@@ -1017,7 +1287,7 @@ public partial class StickyNoteWindow : Window
             if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif" && File.Exists(path))
             {
                 string relPath = _controller.Store.SaveImageBytes(File.ReadAllBytes(path));
-                InsertImageAtCaret(relPath);
+                AddImageToGalleryOnly(relPath);
             }
             else
             {
@@ -1179,16 +1449,38 @@ public partial class StickyNoteWindow : Window
     private void ToggleImagesButton_Click(object sender, RoutedEventArgs e)
     {
         _isImagesCollapsed = !_isImagesCollapsed;
-        UpdateToggleImagesButton(_galleryImages.Count);
-        ImageGallerySection.Visibility = _galleryImages.Count > 0 && !_isImagesCollapsed
-            ? Visibility.Visible
-            : Visibility.Collapsed;
+        UpdateGallerySectionVisibility(_masonryCards.Count);
+        if (!_isImagesCollapsed)
+            Dispatcher.BeginInvoke(ArrangeMasonryGallery, DispatcherPriority.Loaded);
+    }
+
+    private void ImageZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
+    {
+        if (!IsLoaded) return;
+        _perImageWidthOverride.Clear();
+        ArrangeMasonryGallery();
+    }
+
+    private void GalleryScroll_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (e.WidthChanged)
+            ArrangeMasonryGallery();
+    }
+
+    private void GalleryScroll_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
+        {
+            e.Handled = true;
+            double step = e.Delta > 0 ? 22 : -22;
+            ImageZoomSlider.Value = Math.Clamp(ImageZoomSlider.Value + step, ImageZoomSlider.Minimum, ImageZoomSlider.Maximum);
+        }
     }
 
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (!_isFolded && e.WidthChanged)
-            UpdateGalleryImageSizes();
+            ArrangeMasonryGallery();
     }
 
     private void BottomLeftResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
@@ -1250,13 +1542,13 @@ public partial class StickyNoteWindow : Window
             SyncUiIntoDocument();
             RawSourceBox.Text = FrontMatterCodec.Serialize(_doc);
             RawSourceBox.Visibility = Visibility.Visible;
-            VisualScroll.Visibility = Visibility.Collapsed;
+            VisualContentGrid.Visibility = Visibility.Collapsed;
             RawToggleButton.Content = "返回编辑";
         }
         else
         {
             RawSourceBox.Visibility = Visibility.Collapsed;
-            VisualScroll.Visibility = Visibility.Visible;
+            VisualContentGrid.Visibility = Visibility.Visible;
             RawToggleButton.Content = "</> 源码";
         }
     }

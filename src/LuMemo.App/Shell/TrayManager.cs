@@ -108,7 +108,7 @@ public sealed class TrayManager : IDisposable
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_OVERVIEW, "打开总览 (Ctrl+Alt+O)");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_TOGGLE_DOCK, "显示 / 隐藏收纳条 (Ctrl+Alt+Space)");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_QUICK_DRAFT, "新建快速草稿 (Ctrl+Alt+N)");
-            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_CAPTURE, "内置连续截图 (Alt+Shift+A)");
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_CAPTURE, "内置连续截图 (Ctrl+Alt+A)");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_OPEN_WORKSPACE, "打开本地工作区目录");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
