@@ -1,3 +1,4 @@
+using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
 
@@ -56,7 +57,8 @@ public sealed class GlobalHotkeyManager : IDisposable
             if (_callbacks.TryGetValue(id, out var action))
             {
                 handled = true;
-                action();
+                // Marshal out of WndProc before opening modal windows (e.g. ScreenCaptureOverlay)
+                Application.Current?.Dispatcher.BeginInvoke(action);
             }
         }
         return IntPtr.Zero;

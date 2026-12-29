@@ -90,6 +90,9 @@ public partial class ScreenCaptureOverlay : Window
         Canvas.SetLeft(TopHud, Math.Max(20, primaryCenterDip - (TopHud.DesiredSize.Width / 2.0)));
         Canvas.SetTop(TopHud, Math.Max(18, -Top + 20));
 
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd != IntPtr.Zero)
+            NativeMethods.SetForegroundWindow(hwnd);
         Activate();
         Focus();
     }

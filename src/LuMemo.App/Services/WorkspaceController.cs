@@ -28,6 +28,7 @@ public sealed class WorkspaceController : IDisposable
     private OverviewWindow? _overviewWindow;
     private StickyNoteWindow? _activeDrawerWindow;
     private string? _lastFocusedNoteId;
+    private bool _isCapturing;
     private bool _isShuttingDown;
 
     public WorkspaceController(string workspacePath)
@@ -250,43 +251,57 @@ public sealed class WorkspaceController : IDisposable
 
     public void StartContinuousCapture(string? targetNoteId)
     {
-        var target = !string.IsNullOrWhiteSpace(targetNoteId)
-            ? FindNote(targetNoteId)
-            : (_lastFocusedNoteId != null ? FindNote(_lastFocusedNoteId) : _notes.FirstOrDefault());
+        if (_isCapturing)
+            return;
+        _isCapturing = true;
 
-        target ??= CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
-
-        // Temporarily hide Lu-memo windows during desktop frame grab so they don't pollute the screenshot
         var hiddenWindows = new List<Window>();
-        if (_dockWindow is { IsVisible: true }) { _dockWindow.Hide(); hiddenWindows.Add(_dockWindow); }
-        if (_overviewWindow is { IsVisible: true }) { _overviewWindow.Hide(); hiddenWindows.Add(_overviewWindow); }
-        foreach (var w in _openWindows.Values.Where(w => w.IsVisible))
+        try
         {
-            w.Hide();
-            hiddenWindows.Add(w);
+            var target = !string.IsNullOrWhiteSpace(targetNoteId)
+                ? FindNote(targetNoteId)
+                : (_lastFocusedNoteId != null ? FindNote(_lastFocusedNoteId) : _notes.FirstOrDefault());
+
+            target ??= CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
+
+            // Temporarily hide Lu-memo windows during desktop frame grab so they don't pollute the screenshot
+            if (_dockWindow is { IsVisible: true }) { _dockWindow.Hide(); hiddenWindows.Add(_dockWindow); }
+            if (_overviewWindow is { IsVisible: true }) { _overviewWindow.Hide(); hiddenWindows.Add(_overviewWindow); }
+            foreach (var w in _openWindows.Values.Where(w => w.IsVisible))
+            {
+                w.Hide();
+                hiddenWindows.Add(w);
+            }
+
+            // Brief yield so DWM finishes hiding windows before BitBlt
+            WpfApplication.Current.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
+            Thread.Sleep(90);
+
+            var overlay = new ScreenCaptureOverlay(pngBytes =>
+            {
+                string relPath = _store.SaveImageBytes(pngBytes);
+                AppendImageToNote(target, relPath);
+                return relPath;
+            });
+
+            overlay.ShowDialog();
+
+            foreach (var w in hiddenWindows)
+                w.Show();
+            hiddenWindows.Clear();
+
+            if (overlay.CapturedCount > 0)
+            {
+                OpenNote(target.Id);
+                if (_openWindows.TryGetValue(target.Id, out var win))
+                    win.ReloadFromDocument(target);
+            }
         }
-
-        // Brief yield so DWM finishes hiding windows before CopyFromScreen
-        WpfApplication.Current.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.Render);
-        Thread.Sleep(90);
-
-        var overlay = new ScreenCaptureOverlay(pngBytes =>
+        finally
         {
-            string relPath = _store.SaveImageBytes(pngBytes);
-            AppendImageToNote(target, relPath);
-            return relPath;
-        });
-
-        overlay.ShowDialog();
-
-        foreach (var w in hiddenWindows)
-            w.Show();
-
-        if (overlay.CapturedCount > 0)
-        {
-            OpenNote(target.Id);
-            if (_openWindows.TryGetValue(target.Id, out var win))
-                win.ReloadFromDocument(target);
+            foreach (var w in hiddenWindows)
+                w.Show();
+            _isCapturing = false;
         }
     }
 

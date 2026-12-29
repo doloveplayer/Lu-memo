@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.IO.Compression;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
@@ -23,7 +24,8 @@ public sealed class WorkspaceStore : IDisposable
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         WriteIndented = true,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     private readonly ConcurrentDictionary<string, (string Sha256, DateTimeOffset WrittenAt)> _recentSelfWrites =
