@@ -35,7 +35,7 @@
 
 ---
 
-## 3. 自动化单元测试与可靠性验证（12 / 12 通过）
+## 3. 自动化单元测试与可靠性验证（13 / 13 通过）
 
 运行 `dotnet test src/LuMemo.sln -c Release`：
 
@@ -50,12 +50,12 @@
 9. `ReminderScheduler_HandlesRecurrenceWeekdaysSnoozeAndSingleWakeCatchUp` — 单次/每日/工作日（自动跳过周六周日）/每周重复、推迟 15 分/1 小时/明天、休眠唤醒仅补发一次与 `remind_repeat` 无损读写；
 10. `WorkspaceStore_ArchiveUnarchiveRecoveryRestoreAndRetentionPruning` — 归档与恢复、删除入 `recovery/` 与恢复、超过保留天数的过期回收文件自动清理；
 11. `WorkspaceStore_ExportSingleNotePackageIncludesOnlyReferencedAssets` — 单篇便携 `.zip` 仅打包目标 Markdown 及实际引用图片，排除无关资产；
-12. `WorkspaceStore_SimulatedCrashTempFileAndRapidSavesPreserveData` — 模拟崩溃残余 `.tmp` 文件过滤与 25 次连续原子落盘零丢失验证。
+12. `WorkspaceStore_SimulatedCrashTempFileAndRapidSavesPreserveData` — 模拟崩溃残余 `.tmp` 文件过滤与 25 次连续原子落盘零丢失验证；
+13. `MosaicPixelator_AveragesPixelsInsideRegionAndPreservesExterior` — BGRA32 真像素块马赛克算法正确均化目标区域像素且外部零污染。
 
 ---
 
 ## 4. 后续演进项
 
-- **Phase 2.5（P0.5）**：内置截图覆盖层增加基础标注工具条（矩形框、箭头、马赛克、文字标注）；
 - **Phase 3（P1）**：本地 JSON CLI（`lumemo`）与一键「断点快照」回溯；
 - **可选补齐**：首次启动工作区选择向导（当前按需求暂缓，默认便携同目录 `WorkNotes` 或 `--workspace` 指定）。

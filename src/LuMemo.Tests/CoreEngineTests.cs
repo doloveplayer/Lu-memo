@@ -1,4 +1,5 @@
 using System.IO.Compression;
+using LuMemo.Core.Imaging;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
 using LuMemo.Core.Reminders;
@@ -383,6 +384,57 @@ extra_nested:
         var active = store.LoadAllActiveNotes();
         Assert.Single(active);
         Assert.Equal("第 25 次原子保存内容", active[0].Body);
+    }
+
+    [Fact]
+    public void MosaicPixelator_AveragesPixelsInsideRegionAndPreservesExterior()
+    {
+        const int w = 16, h = 16, stride = w * 4;
+        var buf = new byte[h * stride];
+
+        // Fill checkerboard inside (4..12, 4..12) and distinctive marker color outside
+        for (int y = 0; y < h; y++)
+        {
+            for (int x = 0; x < w; x++)
+            {
+                int idx = y * stride + x * 4;
+                if (x >= 4 && x < 12 && y >= 4 && y < 12)
+                {
+                    byte v = ((x + y) % 2 == 0) ? (byte)20 : (byte)220;
+                    buf[idx] = v;
+                    buf[idx + 1] = v;
+                    buf[idx + 2] = v;
+                    buf[idx + 3] = 255;
+                }
+                else
+                {
+                    buf[idx] = 10;
+                    buf[idx + 1] = 20;
+                    buf[idx + 2] = 30;
+                    buf[idx + 3] = 255;
+                }
+            }
+        }
+
+        MosaicPixelator.ApplyMosaicBgra32(buf, w, h, stride, rectX: 4, rectY: 4, rectWidth: 8, rectHeight: 8, blockSize: 4);
+
+        // Inside region: every 4x4 block averaged (20 + 220) / 2 = 120
+        for (int y = 4; y < 12; y++)
+        {
+            for (int x = 4; x < 12; x++)
+            {
+                int idx = y * stride + x * 4;
+                Assert.Equal(120, buf[idx]);
+                Assert.Equal(120, buf[idx + 1]);
+                Assert.Equal(120, buf[idx + 2]);
+                Assert.Equal(255, buf[idx + 3]);
+            }
+        }
+
+        // Exterior pixels remain completely untouched
+        Assert.Equal(10, buf[0]);
+        Assert.Equal(20, buf[1]);
+        Assert.Equal(30, buf[2]);
     }
 
     public void Dispose()

@@ -8,22 +8,72 @@
         ShowInTaskbar="False"
         ResizeMode="NoResize"
         Cursor="Cross"
-        KeyDown="Window_KeyDown">
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <Window.Resources>
+        <Style x:Key="ToolIconBtn" TargetType="Button">
+            <Setter Property="Width" Value="30" />
+            <Setter Property="Height" Value="28" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="13.5" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <Style x:Key="ResizeHandleStyle" TargetType="Rectangle">
+            <Setter Property="Width" Value="8" />
+            <Setter Property="Height" Value="8" />
+            <Setter Property="Fill" Value="#FFFFFF" />
+            <Setter Property="Stroke" Value="#0284C7" />
+            <Setter Property="StrokeThickness" Value="1.5" />
+            <Setter Property="Visibility" Value="Collapsed" />
+        </Style>
+    </Window.Resources>
+
     <Grid x:Name="RootGrid"
           MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
           MouseMove="RootGrid_MouseMove"
           MouseLeftButtonUp="RootGrid_MouseLeftButtonUp"
           MouseRightButtonUp="RootGrid_MouseRightButtonUp">
-        <!-- Opaque frozen desktop snapshot (no WS_EX_LAYERED alpha compositing -> butter-smooth dragging!) -->
+        <!-- Opaque frozen desktop snapshot (no WS_EX_LAYERED alpha compositing -> 60 FPS smooth dragging!) -->
         <Image x:Name="FrozenScreenImage" Stretch="Fill" />
 
-        <!-- 4 ultra-cheap axis-aligned dim rectangles (replaces slow CombinedGeometry path rebuilding) -->
         <Canvas x:Name="OverlayCanvas" IsHitTestVisible="True">
+            <!-- Layer 1: Live real-pixel mosaic preview (below vectors, clipped to selection) -->
+            <Canvas x:Name="MosaicCanvas" IsHitTestVisible="False" />
+
+            <!-- Layer 2: Committed + live-preview vector annotations (rectangles, arrows, text) -->
+            <Canvas x:Name="AnnotationCanvas" IsHitTestVisible="False" />
+
+            <!-- Layer 3: 4 ultra-cheap axis-aligned dim rectangles (cleanly masks outside selection) -->
             <Rectangle x:Name="TopDim" Fill="#7A0F172A" IsHitTestVisible="False" />
             <Rectangle x:Name="BottomDim" Fill="#7A0F172A" IsHitTestVisible="False" />
             <Rectangle x:Name="LeftDim" Fill="#7A0F172A" IsHitTestVisible="False" />
             <Rectangle x:Name="RightDim" Fill="#7A0F172A" IsHitTestVisible="False" />
 
+            <!-- Layer 4: Selection Border + 8 Edge/Corner Resize Handles -->
             <Border x:Name="SelectionBorder"
                     Visibility="Collapsed"
                     BorderBrush="#38BDF8"
@@ -31,6 +81,16 @@
                     Background="Transparent"
                     IsHitTestVisible="False" />
 
+            <Rectangle x:Name="HandleNW" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeNWSE" Tag="NW" />
+            <Rectangle x:Name="HandleN" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeNS" Tag="N" />
+            <Rectangle x:Name="HandleNE" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeNESW" Tag="NE" />
+            <Rectangle x:Name="HandleE" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeWE" Tag="E" />
+            <Rectangle x:Name="HandleSE" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeNWSE" Tag="SE" />
+            <Rectangle x:Name="HandleS" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeNS" Tag="S" />
+            <Rectangle x:Name="HandleSW" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeNESW" Tag="SW" />
+            <Rectangle x:Name="HandleW" Style="{StaticResource ResizeHandleStyle}" Cursor="SizeWE" Tag="W" />
+
+            <!-- Selection Pixel Size Badge -->
             <Border x:Name="DimensionBadge"
                     Visibility="Collapsed"
                     Background="#DD0F172A"
@@ -43,34 +103,135 @@
                            FontSize="11.5" />
             </Border>
 
-            <!-- Top-center status HUD -->
+            <!-- Inline Transparent Text Annotation Editor (full Chinese IME support) -->
+            <TextBox x:Name="InlineTextBox"
+                     Visibility="Collapsed"
+                     MinWidth="96"
+                     MaxWidth="480"
+                     Padding="5,2"
+                     Background="#CCFFFFFF"
+                     BorderBrush="#38BDF8"
+                     BorderThickness="1.5"
+                     FontFamily="Microsoft YaHei UI, Segoe UI"
+                     FontWeight="SemiBold"
+                     FontSize="16"
+                     Foreground="#EF4444"
+                     AcceptsReturn="False"
+                     Cursor="IBeam"
+                     PreviewKeyDown="InlineTextBox_PreviewKeyDown"
+                     LostFocus="InlineTextBox_LostFocus" />
+
+            <!-- Floating Annotation Toolbar (appears cleanly anchored below/above selection) -->
+            <Border x:Name="AnnotationToolbar"
+                    Visibility="Collapsed"
+                    Background="#FAFFFFFF"
+                    BorderBrush="#CBD5E1"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="8,5"
+                    Cursor="Arrow">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <!-- 4 Annotation Tools -->
+                    <Button x:Name="RectToolBtn" Style="{StaticResource ToolIconBtn}" Content="□" ToolTip="矩形框 (R)" Click="RectToolBtn_Click" />
+                    <Button x:Name="ArrowToolBtn" Style="{StaticResource ToolIconBtn}" Content="↗" ToolTip="箭头 (A)" Click="ArrowToolBtn_Click" />
+                    <Button x:Name="MosaicToolBtn" Style="{StaticResource ToolIconBtn}" Content="▦" ToolTip="马赛克遮挡 (M)" Click="MosaicToolBtn_Click" />
+                    <Button x:Name="TextToolBtn" Style="{StaticResource ToolIconBtn}" Content="T" FontFamily="Georgia" ToolTip="文字标注 (T)" Click="TextToolBtn_Click" />
+
+                    <Border Width="1" Height="18" Background="#E2E8F0" Margin="6,0" />
+
+                    <!-- 6 Color Swatches -->
+                    <StackPanel x:Name="ColorSwatchesPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                    <Border Width="1" Height="18" Background="#E2E8F0" Margin="6,0" />
+
+                    <!-- 3 Stroke/Size Options (Thin / Medium / Thick) -->
+                    <StackPanel x:Name="SizeButtonsPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                    <Border Width="1" Height="18" Background="#E2E8F0" Margin="6,0" />
+
+                    <!-- Undo & Copy -->
+                    <Button x:Name="UndoBtn" Style="{StaticResource ToolIconBtn}" Content="↩" ToolTip="撤销上一笔 (Ctrl+Z)" Click="UndoBtn_Click" />
+                    <Button x:Name="CopyBtn" Style="{StaticResource ToolIconBtn}" Content="📋" FontSize="12" ToolTip="复制截图到剪贴板 (Ctrl+C)" Click="CopyBtn_Click" />
+
+                    <Border Width="1" Height="18" Background="#E2E8F0" Margin="6,0" />
+
+                    <!-- Save & Continue (Continuous Capture) / Save & Finish / Cancel Selection -->
+                    <Button x:Name="SaveContinueBtn"
+                            Content="+ 存并继续"
+                            Click="SaveContinueBtn_Click"
+                            Background="#EFF6FF"
+                            Foreground="#1D4ED8"
+                            BorderBrush="#BFDBFE"
+                            BorderThickness="1"
+                            Padding="9,4"
+                            Margin="0,0,5,0"
+                            FontSize="11.5"
+                            FontWeight="SemiBold"
+                            Cursor="Hand"
+                            ToolTip="存入当前便笺图片栏并继续框选下一张" />
+
+                    <Button x:Name="SaveFinishBtn"
+                            Content="✓ 存入"
+                            Click="SaveFinishBtn_Click"
+                            Background="#2563EB"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Padding="11,4"
+                            Margin="0,0,4,0"
+                            FontSize="11.5"
+                            FontWeight="SemiBold"
+                            Cursor="Hand"
+                            ToolTip="存入当前便笺图片栏并完成退出 (Enter)" />
+
+                    <Button x:Name="CancelSelectionBtn"
+                            Style="{StaticResource ToolIconBtn}"
+                            Content="✕"
+                            Width="26"
+                            Foreground="#64748B"
+                            ToolTip="取消当前选区重新框选 (Esc)"
+                            Click="CancelSelectionBtn_Click" />
+                </StackPanel>
+            </Border>
+
+            <!-- Top-center Status HUD + Instant-Continuous Toggle -->
             <Border x:Name="TopHud"
                     Background="#F8FFFFFF"
                     BorderBrush="#94A3B8"
                     BorderThickness="1"
                     CornerRadius="10"
-                    Padding="12,7">
+                    Padding="10,6"
+                    Cursor="Arrow">
                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Background="#EFF6FF" CornerRadius="6" Padding="8,3" Margin="0,0,10,0">
+                    <Border Background="#EFF6FF" CornerRadius="6" Padding="8,3" Margin="0,0,8,0">
                         <TextBlock x:Name="CaptureCountText"
-                                   Text="连续截图模式 · 拖选区域存入图片栏 (已存 0 张)"
+                                   Text="截图与标注 · 拖选区域后可加框/箭头/马赛克/文字 (已存 0 张)"
                                    Foreground="#1D4ED8"
                                    FontWeight="SemiBold"
-                                   FontSize="12" />
+                                   FontSize="11.5" />
                     </Border>
-                    <TextBlock Text="继续拖选可连拍 · 右键或 Esc 结束"
-                               Foreground="#64748B"
-                               VerticalAlignment="Center"
-                               FontSize="11.5"
-                               Margin="0,0,12,0" />
+
+                    <Button x:Name="RapidModeToggleBtn"
+                            Content="⚡ 极速连拍: 关"
+                            Click="RapidModeToggleBtn_Click"
+                            Background="#F8FAFC"
+                            Foreground="#475569"
+                            BorderBrush="#CBD5E1"
+                            BorderThickness="1"
+                            Padding="8,3"
+                            Margin="0,0,8,0"
+                            FontSize="11"
+                            FontWeight="SemiBold"
+                            Cursor="Hand"
+                            ToolTip="开启后松开鼠标直接存入图库，适合极速连拍多图" />
+
                     <Button x:Name="FinishButton"
                             Content="完成 (Esc)"
                             Click="FinishButton_Click"
-                            Background="#2563EB"
+                            Background="#0F172A"
                             Foreground="White"
                             BorderThickness="0"
-                            Padding="11,4"
-                            FontSize="12"
+                            Padding="10,3.5"
+                            FontSize="11.5"
                             FontWeight="SemiBold"
                             Cursor="Hand" />
                 </StackPanel>
