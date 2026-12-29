@@ -17,8 +17,10 @@ public sealed class TrayManager : IDisposable
     private const uint CMD_TOGGLE_DOCK = 2;
     private const uint CMD_QUICK_DRAFT = 3;
     private const uint CMD_CAPTURE = 4;
-    private const uint CMD_OPEN_WORKSPACE = 5;
-    private const uint CMD_EXIT = 6;
+    private const uint CMD_MANAGER = 5;
+    private const uint CMD_SETTINGS = 6;
+    private const uint CMD_OPEN_WORKSPACE = 7;
+    private const uint CMD_EXIT = 8;
 
     private readonly HwndSource _hwndSource;
     private readonly IntPtr _hIcon;
@@ -26,8 +28,11 @@ public sealed class TrayManager : IDisposable
     private readonly Action _onToggleDock;
     private readonly Action _onQuickDraft;
     private readonly Action _onContinuousCapture;
+    private readonly Action _onOpenManager;
+    private readonly Action _onOpenSettings;
     private readonly Action _onOpenWorkspaceFolder;
     private readonly Action _onExit;
+    private readonly Func<(string ToggleDock, string QuickDraft, string Overview, string Capture)> _hotkeyLabelsProvider;
     private bool _disposed;
 
     public TrayManager(
@@ -35,15 +40,21 @@ public sealed class TrayManager : IDisposable
         Action onToggleDock,
         Action onQuickDraft,
         Action onContinuousCapture,
+        Action onOpenManager,
+        Action onOpenSettings,
         Action onOpenWorkspaceFolder,
-        Action onExit)
+        Action onExit,
+        Func<(string ToggleDock, string QuickDraft, string Overview, string Capture)> hotkeyLabelsProvider)
     {
         _onOpenOverview = onOpenOverview;
         _onToggleDock = onToggleDock;
         _onQuickDraft = onQuickDraft;
         _onContinuousCapture = onContinuousCapture;
+        _onOpenManager = onOpenManager;
+        _onOpenSettings = onOpenSettings;
         _onOpenWorkspaceFolder = onOpenWorkspaceFolder;
         _onExit = onExit;
+        _hotkeyLabelsProvider = hotkeyLabelsProvider;
 
         _hwndSource = new HwndSource(new HwndSourceParameters("LuMemoTraySink") { Width = 0, Height = 0, WindowStyle = 0 });
         _hwndSource.AddHook(WndProc);
@@ -105,11 +116,14 @@ public sealed class TrayManager : IDisposable
         IntPtr hMenu = NativeMethods.CreatePopupMenu();
         try
         {
-            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_OVERVIEW, "打开总览 (Ctrl+Alt+O)");
-            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_TOGGLE_DOCK, "显示 / 隐藏收纳条 (Ctrl+Alt+Space)");
-            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_QUICK_DRAFT, "新建快速草稿 (Ctrl+Alt+N)");
-            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_CAPTURE, "内置连续截图 (Ctrl+Alt+A)");
+            var hk = _hotkeyLabelsProvider();
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_OVERVIEW, $"打开总览 ({hk.Overview})");
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_TOGGLE_DOCK, $"显示 / 隐藏收纳条 ({hk.ToggleDock})");
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_QUICK_DRAFT, $"新建快速草稿 ({hk.QuickDraft})");
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_CAPTURE, $"内置连续截图 ({hk.Capture})");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_MANAGER, "工作区管理（项目 / 归档 / 回收站 / 备份）...");
+            NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_SETTINGS, "设置（主题 / 开机自启 / 快捷键）...");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_OPEN_WORKSPACE, "打开本地工作区目录");
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_SEPARATOR, 0, null);
             NativeMethods.AppendMenu(hMenu, NativeMethods.MF_STRING, CMD_EXIT, "彻底退出 Lu-memo");
@@ -129,6 +143,8 @@ public sealed class TrayManager : IDisposable
                 case CMD_TOGGLE_DOCK: _onToggleDock(); break;
                 case CMD_QUICK_DRAFT: _onQuickDraft(); break;
                 case CMD_CAPTURE: _onContinuousCapture(); break;
+                case CMD_MANAGER: _onOpenManager(); break;
+                case CMD_SETTINGS: _onOpenSettings(); break;
                 case CMD_OPEN_WORKSPACE: _onOpenWorkspaceFolder(); break;
                 case CMD_EXIT: _onExit(); break;
             }

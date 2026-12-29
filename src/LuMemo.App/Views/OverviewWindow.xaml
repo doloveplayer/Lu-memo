@@ -11,11 +11,11 @@
         ResizeMode="CanResizeWithGrip"
         KeyDown="Window_KeyDown">
     <Border Margin="6"
-            Background="#160F172A"
+            Background="{DynamicResource ShadowOuter}"
             CornerRadius="14"
             Padding="2,2,3,4">
-    <Border Background="#FFFFFF"
-            BorderBrush="#CBD5E1"
+    <Border Background="{DynamicResource BgWindow}"
+            BorderBrush="{DynamicResource BorderOuter}"
             BorderThickness="1"
             CornerRadius="12">
 
@@ -30,7 +30,7 @@
             <!-- Search Bar + Quick Create Buttons -->
             <Border Grid.Row="0"
                     Padding="12,11"
-                    BorderBrush="#E2E8F0"
+                    BorderBrush="{DynamicResource BorderDefault}"
                     BorderThickness="0,0,0,1"
                     MouseLeftButtonDown="TopBar_MouseLeftButtonDown">
                 <DockPanel>
@@ -40,7 +40,7 @@
                             Margin="6,0,0,0"
                             Background="Transparent"
                             BorderThickness="0"
-                            Foreground="#64748B"
+                            Foreground="{DynamicResource TextMuted}"
                             FontSize="16"
                             Cursor="Hand"
                             Click="CloseButton_Click" />
@@ -61,25 +61,25 @@
                             Height="32"
                             Padding="10,0"
                             Margin="6,0,0,0"
-                            Background="#FFFFFF"
-                            Foreground="#334155"
-                            BorderBrush="#DBE2EC"
+                            Background="{DynamicResource BgWindow}"
+                            Foreground="{DynamicResource TextSecondary}"
+                            BorderBrush="{DynamicResource BorderDefault}"
                             BorderThickness="1"
                             FontSize="12"
                             FontWeight="SemiBold"
                             Cursor="Hand"
                             Click="NewDraftButton_Click" />
 
-                    <Border Background="#F8FAFC" BorderBrush="#93C5FD" BorderThickness="1.5" CornerRadius="8" Padding="8,0">
+                    <Border Background="{DynamicResource BgInput}" BorderBrush="{DynamicResource AccentBorder}" BorderThickness="1.5" CornerRadius="8" Padding="8,0">
                         <DockPanel>
-                            <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#64748B" />
+                            <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource TextMuted}" />
                             <TextBox x:Name="SearchBox"
                                      Height="30"
                                      Background="Transparent"
                                      BorderThickness="0"
                                      VerticalContentAlignment="Center"
                                      FontSize="12.5"
-                                     Foreground="#0F172A"
+                                     Foreground="{DynamicResource TextPrimary}"
                                      TextChanged="SearchBox_TextChanged" />
                         </DockPanel>
                     </Border>
@@ -88,8 +88,8 @@
 
             <!-- Quick Filter Pills -->
             <Border Grid.Row="1"
-                    Background="#FAFCFF"
-                    BorderBrush="#EEF2F6"
+                    Background="{DynamicResource BgSubtle}"
+                    BorderBrush="{DynamicResource BorderSubtle}"
                     BorderThickness="0,0,0,1"
                     Padding="12,8">
                 <WrapPanel x:Name="FilterPanel" />
@@ -100,24 +100,44 @@
                 <StackPanel x:Name="CardsPanel" />
             </ScrollViewer>
 
-            <!-- Footer Hints -->
+            <!-- Footer Hints & Utilities -->
             <Border Grid.Row="3"
-                    Background="#F8FAFC"
-                    BorderBrush="#E2E8F0"
+                    Background="{DynamicResource BgFooter}"
+                    BorderBrush="{DynamicResource BorderDefault}"
                     BorderThickness="0,1,0,0"
                     CornerRadius="0,0,12,12"
                     Padding="12,7">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right"
-                            Content="打开工作区目录"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="#2563EB"
-                            FontSize="11.5"
-                            Cursor="Hand"
-                            Click="OpenWorkspaceButton_Click" />
-                    <TextBlock Text="单击状态胶囊直接切换状态 · 单击卡片展开便笺 · Esc 关闭"
-                               Foreground="#64748B"
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <Button Content="🗂 管理"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="{DynamicResource TextSecondary}"
+                                FontSize="11.5"
+                                Margin="0,0,10,0"
+                                Cursor="Hand"
+                                ToolTip="管理项目、归档库、回收站与备份清理"
+                                Click="OpenManagerButton_Click" />
+                        <Button Content="⚙ 设置"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="{DynamicResource TextSecondary}"
+                                FontSize="11.5"
+                                Margin="0,0,10,0"
+                                Cursor="Hand"
+                                ToolTip="主题、开机自启、边缘悬停与快捷键"
+                                Click="OpenSettingsButton_Click" />
+                        <Button Content="目录"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Foreground="{DynamicResource AccentText}"
+                                FontSize="11.5"
+                                Cursor="Hand"
+                                ToolTip="打开本地工作区目录"
+                                Click="OpenWorkspaceButton_Click" />
+                    </StackPanel>
+                    <TextBlock Text="单击状态直改 · 右键卡片归档/提醒/导出 · Esc 关闭"
+                               Foreground="{DynamicResource TextMuted}"
                                FontSize="11"
                                VerticalAlignment="Center" />
                 </DockPanel>

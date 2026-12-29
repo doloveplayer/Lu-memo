@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using LuMemo.App.Services;
 
 namespace LuMemo.App.Controls;
 
@@ -63,7 +64,7 @@ public static partial class RichTextMarkdownConverter
         {
             FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
             FontSize = DefaultFontSize,
-            Foreground = BrushFromHex(DefaultColorHex),
+            Foreground = ThemeManager.GetBrush("TextBody", DefaultColorHex),
             PagePadding = new Thickness(0)
         };
 
@@ -91,7 +92,7 @@ public static partial class RichTextMarkdownConverter
                 {
                     FontWeight = FontWeights.Bold,
                     FontSize = level == 1 ? 17 : (level == 2 ? 15.5 : 14.5),
-                    Foreground = BrushFromHex("#0F172A")
+                    Foreground = ThemeManager.GetBrush("TextPrimary", "#0F172A")
                 };
                 para.Inlines.Add(run);
             }
@@ -408,7 +409,9 @@ public static partial class RichTextMarkdownConverter
             string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
             if (!hex.Equals(DefaultColorHex, StringComparison.OrdinalIgnoreCase) &&
                 !hex.Equals("#000000", StringComparison.OrdinalIgnoreCase) &&
-                !hex.Equals("#0F172A", StringComparison.OrdinalIgnoreCase))
+                !hex.Equals("#0F172A", StringComparison.OrdinalIgnoreCase) &&
+                !hex.Equals("#E2E8F0", StringComparison.OrdinalIgnoreCase) &&
+                !hex.Equals("#F1F5F9", StringComparison.OrdinalIgnoreCase))
             {
                 colorHex = hex;
             }

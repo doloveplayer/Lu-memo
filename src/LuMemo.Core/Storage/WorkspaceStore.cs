@@ -18,6 +18,14 @@ public enum SaveOutcomeKind
 
 public sealed record SaveOutcome(SaveOutcomeKind Kind, NoteDocument Document, string? Message = null);
 
+public sealed record RecoveryItemInfo(
+    string FileName,
+    string FullPath,
+    string Kind,
+    long SizeBytes,
+    DateTimeOffset LastWriteTime,
+    bool CanRestoreAsNote);
+
 public sealed class WorkspaceStore : IDisposable
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -258,6 +266,41 @@ public sealed class WorkspaceStore : IDisposable
         doc.FilePath = dest;
     }
 
+    public List<NoteDocument> LoadArchivedNotes()
+    {
+        Paths.EnsureCreated();
+        var results = new List<NoteDocument>();
+        foreach (var file in Directory.EnumerateFiles(Paths.ArchiveDirectory, "*.md", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                var raw = ReadAllTextShared(file);
+                results.Add(FrontMatterCodec.Parse(raw, file));
+            }
+            catch { }
+        }
+        results.Sort((a, b) => b.UpdatedAt.CompareTo(a.UpdatedAt));
+        return results;
+    }
+
+    public NoteDocument? UnarchiveNote(NoteDocument archivedDoc)
+    {
+        Paths.EnsureCreated();
+        if (!File.Exists(archivedDoc.FilePath))
+            return null;
+
+        string fileName = Path.GetFileName(archivedDoc.FilePath);
+        string dest = Path.Combine(Paths.NotesDirectory, fileName);
+        if (File.Exists(dest))
+        {
+            string stem = Path.GetFileNameWithoutExtension(fileName);
+            dest = Path.Combine(Paths.NotesDirectory, $"{stem}-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+        }
+
+        File.Move(archivedDoc.FilePath, dest, overwrite: false);
+        return LoadNote(dest);
+    }
+
     public void DeleteNoteToRecovery(NoteDocument doc)
     {
         Paths.EnsureCreated();
@@ -267,6 +310,172 @@ public sealed class WorkspaceStore : IDisposable
         string name = $"{doc.Id}-deleted-{DateTime.Now:yyyyMMdd-HHmmss}.md";
         string dest = Path.Combine(Paths.RecoveryDirectory, name);
         File.Move(doc.FilePath, dest, overwrite: true);
+    }
+
+    public List<RecoveryItemInfo> ListRecoveryItems()
+    {
+        Paths.EnsureCreated();
+        var list = new List<RecoveryItemInfo>();
+        foreach (var file in Directory.EnumerateFiles(Paths.RecoveryDirectory))
+        {
+            var fi = new FileInfo(file);
+            if (fi.Name.StartsWith(".", StringComparison.Ordinal))
+                continue;
+
+            string kind;
+            bool canRestore = false;
+            if (fi.Name.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+            {
+                if (fi.Name.Contains("-deleted-", StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = "已删便笺";
+                    canRestore = true;
+                }
+                else if (fi.Name.Contains("-conflict-", StringComparison.OrdinalIgnoreCase))
+                {
+                    kind = "冲突备份";
+                    canRestore = true;
+                }
+                else
+                {
+                    kind = "便笺备份";
+                    canRestore = true;
+                }
+            }
+            else if (fi.Name.StartsWith("orphan-", StringComparison.OrdinalIgnoreCase))
+            {
+                kind = "孤儿图片";
+            }
+            else
+            {
+                kind = "其他备份";
+            }
+
+            list.Add(new RecoveryItemInfo(fi.Name, fi.FullName, kind, fi.Length, fi.LastWriteTime, canRestore));
+        }
+
+        list.Sort((a, b) => b.LastWriteTime.CompareTo(a.LastWriteTime));
+        return list;
+    }
+
+    public NoteDocument? RestoreDeletedNoteFromRecovery(string recoveryFilePath)
+    {
+        Paths.EnsureCreated();
+        if (!File.Exists(recoveryFilePath))
+            return null;
+
+        var parsed = LoadNote(recoveryFilePath);
+        if (parsed == null)
+            return null;
+
+        string targetId = string.IsNullOrWhiteSpace(parsed.Id) ? SanitizeId(parsed.Title) : parsed.Id;
+        string dest = Path.Combine(Paths.NotesDirectory, $"{targetId}.md");
+        int suffix = 1;
+        while (File.Exists(dest))
+        {
+            string uniqueId = $"{targetId}-restored-{suffix++}";
+            dest = Path.Combine(Paths.NotesDirectory, $"{uniqueId}.md");
+            parsed.Id = uniqueId;
+        }
+
+        parsed.FilePath = dest;
+        parsed.UpdatedAt = DateTimeOffset.Now;
+        var serialized = FrontMatterCodec.Serialize(parsed);
+        WriteAndTrack(parsed, serialized);
+        File.Delete(recoveryFilePath);
+        return LoadNote(dest);
+    }
+
+    public int PruneExpiredRecoveryFiles(int? retentionDaysOverride = null)
+    {
+        Paths.EnsureCreated();
+        int days = Math.Max(1, retentionDaysOverride ?? Config.Recovery.RetentionDays);
+        var cutoff = DateTime.Now.AddDays(-days);
+        int deleted = 0;
+
+        foreach (var file in Directory.EnumerateFiles(Paths.RecoveryDirectory))
+        {
+            string name = Path.GetFileName(file);
+            if (name.StartsWith(".", StringComparison.Ordinal) || name.Equals("ui-error.log", StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            var info = new FileInfo(file);
+            if (info.LastWriteTime < cutoff)
+            {
+                try
+                {
+                    info.Delete();
+                    deleted++;
+                }
+                catch { }
+            }
+        }
+        return deleted;
+    }
+
+    public int EmptyRecovery()
+    {
+        Paths.EnsureCreated();
+        int deleted = 0;
+        foreach (var file in Directory.EnumerateFiles(Paths.RecoveryDirectory))
+        {
+            string name = Path.GetFileName(file);
+            if (name.StartsWith(".", StringComparison.Ordinal))
+                continue;
+            try
+            {
+                File.Delete(file);
+                deleted++;
+            }
+            catch { }
+        }
+        return deleted;
+    }
+
+    public int ExportSingleNotePackage(NoteDocument doc, string destinationZipPath)
+    {
+        Paths.EnsureCreated();
+        if (File.Exists(destinationZipPath))
+            File.Delete(destinationZipPath);
+
+        int assetCount = 0;
+        using var zip = ZipFile.Open(destinationZipPath, ZipArchiveMode.Create);
+
+        string noteContent = File.Exists(doc.FilePath)
+            ? ReadAllTextShared(doc.FilePath)
+            : FrontMatterCodec.Serialize(doc);
+
+        var noteEntry = zip.CreateEntry($"notes/{doc.Id}.md", CompressionLevel.Optimal);
+        using (var writer = new StreamWriter(noteEntry.Open(), Utf8NoBom))
+            writer.Write(noteContent);
+
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(doc.Body))
+        {
+            string full = ResolveAssetFullPath(rel);
+            string fileName = Path.GetFileName(full);
+            if (File.Exists(full) && seen.Add(fileName))
+            {
+                zip.CreateEntryFromFile(full, $"assets/{fileName}", CompressionLevel.Optimal);
+                assetCount++;
+            }
+        }
+
+        // Also include inline image links `[图N](../assets/...)` if any asset wasn't matched above
+        foreach (var link in AttachmentMarkdownHelper.ExtractLinks(doc.Body))
+        {
+            if (link.IsWebUrl || !link.Target.Contains("assets/", StringComparison.OrdinalIgnoreCase))
+                continue;
+            string full = ResolveAssetFullPath(link.Target);
+            string fileName = Path.GetFileName(full);
+            if (File.Exists(full) && seen.Add(fileName))
+            {
+                zip.CreateEntryFromFile(full, $"assets/{fileName}", CompressionLevel.Optimal);
+                assetCount++;
+            }
+        }
+
+        return assetCount;
     }
 
     public int CleanupUnreferencedAssetsToRecovery()
@@ -479,6 +688,7 @@ public sealed class WorkspaceStore : IDisposable
         if (!TryMergeField(baseDoc.NextAction, localDoc.NextAction, diskDoc.NextAction, out var nextAction)) return false;
         if (!TryMergeField(baseDoc.BlockedBy, localDoc.BlockedBy, diskDoc.BlockedBy, out var blockedBy)) return false;
         if (!TryMergeField(baseDoc.RemindAt, localDoc.RemindAt, diskDoc.RemindAt, out var remindAt)) return false;
+        if (!TryMergeField(baseDoc.RemindRepeat, localDoc.RemindRepeat, diskDoc.RemindRepeat, out var remindRepeat)) return false;
 
         // Clean merge succeeded: preserve disk's raw front-matter lines (in case external added unknown fields).
         diskDoc.Project = project;
@@ -488,6 +698,7 @@ public sealed class WorkspaceStore : IDisposable
         diskDoc.NextAction = nextAction;
         diskDoc.BlockedBy = blockedBy;
         diskDoc.RemindAt = remindAt;
+        diskDoc.RemindRepeat = remindRepeat;
         diskDoc.Body = localBodyChanged ? localDoc.Body : diskDoc.Body;
         diskDoc.Source = localDoc.Source;
         merged = diskDoc;

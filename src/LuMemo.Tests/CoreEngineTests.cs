@@ -1,5 +1,7 @@
+using System.IO.Compression;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
+using LuMemo.Core.Reminders;
 using LuMemo.Core.Storage;
 using Xunit;
 
@@ -233,6 +235,147 @@ extra_nested:
         Assert.Equal("图2", parsed.Images[1].Label);
         Assert.Contains("[图1](../assets/a2.png)", parsed.ProseMarkdown);
         Assert.Contains("[图2](../assets/a3.png)", parsed.ProseMarkdown);
+    }
+
+    [Fact]
+    public void ReminderScheduler_HandlesRecurrenceWeekdaysSnoozeAndSingleWakeCatchUp()
+    {
+        var scheduler = new ReminderScheduler();
+        var tz = TimeSpan.FromHours(8);
+
+        // Friday 2026-12-25 09:00 (+08:00)
+        var fridayMorning = new DateTimeOffset(2026, 12, 25, 9, 0, 0, tz);
+        var doc = new NoteDocument
+        {
+            Id = "standup",
+            Title = "工作日复盘",
+            RemindAt = fridayMorning,
+            RemindRepeat = "weekdays"
+        };
+
+        // Wake up 3 hours late -> fires exactly ONCE
+        var fridayNoon = fridayMorning.AddHours(3);
+        var firstDue = scheduler.EvaluateDueReminders([doc], fridayNoon);
+        Assert.Single(firstDue);
+
+        var secondCheck = scheduler.EvaluateDueReminders([doc], fridayNoon.AddMinutes(5));
+        Assert.Empty(secondCheck);
+
+        // Acknowledge weekday reminder -> must skip Sat/Sun and land on Monday 2026-12-28 09:00
+        scheduler.AcknowledgeOrAdvance(doc, fridayNoon);
+        Assert.NotNull(doc.RemindAt);
+        Assert.Equal(DayOfWeek.Monday, doc.RemindAt!.Value.DayOfWeek);
+        Assert.Equal(new DateTimeOffset(2026, 12, 28, 9, 0, 0, tz), doc.RemindAt.Value);
+
+        // ComputeNextWaitInterval returns exact wait duration (zero idle polling)
+        var wait = scheduler.ComputeNextWaitInterval([doc], fridayNoon);
+        Assert.NotNull(wait);
+        Assert.True(wait!.Value > TimeSpan.FromDays(2));
+
+        // Snooze 15m re-arms and preserves repeat rule
+        var snoozed = scheduler.Snooze(doc, SnoozePreset.Minutes15, fridayNoon);
+        Assert.Equal(fridayNoon.AddMinutes(15), snoozed);
+        Assert.Equal("weekdays", doc.RemindRepeat);
+        Assert.Single(scheduler.EvaluateDueReminders([doc], snoozed));
+
+        // FrontMatterCodec lossless round-trip for remind_repeat
+        var serialized = FrontMatterCodec.Serialize(doc);
+        Assert.Contains("remind_repeat: weekdays", serialized);
+        var reparsed = FrontMatterCodec.Parse(serialized, Path.Combine(_tempDir, "standup.md"));
+        Assert.Equal("weekdays", reparsed.RemindRepeat);
+        Assert.Equal(snoozed, reparsed.RemindAt);
+    }
+
+    [Fact]
+    public void WorkspaceStore_ArchiveUnarchiveRecoveryRestoreAndRetentionPruning()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var doc = store.CreateNote("阶段归档测试", "engineering");
+        doc.Body = "归档保留内容";
+        store.SaveNote(doc);
+
+        // Archive -> disappears from active notes, appears in archive/
+        store.ArchiveNote(doc);
+        Assert.Empty(store.LoadAllActiveNotes());
+        var archived = store.LoadArchivedNotes();
+        Assert.Single(archived);
+
+        // Unarchive -> returns to notes/
+        var restored = store.UnarchiveNote(archived[0]);
+        Assert.NotNull(restored);
+        Assert.Single(store.LoadAllActiveNotes());
+        Assert.Empty(store.LoadArchivedNotes());
+
+        // Delete to recovery -> list & restore
+        store.DeleteNoteToRecovery(restored!);
+        Assert.Empty(store.LoadAllActiveNotes());
+        var recItems = store.ListRecoveryItems();
+        Assert.Single(recItems);
+        Assert.Equal("已删便笺", recItems[0].Kind);
+        Assert.True(recItems[0].CanRestoreAsNote);
+
+        var recovered = store.RestoreDeletedNoteFromRecovery(recItems[0].FullPath);
+        Assert.NotNull(recovered);
+        Assert.Contains("归档保留内容", recovered!.Body);
+        Assert.Single(store.LoadAllActiveNotes());
+
+        // Expired recovery pruning (>30 days)
+        string oldFile = Path.Combine(store.Paths.RecoveryDirectory, "old-deleted-20260101.md");
+        string freshFile = Path.Combine(store.Paths.RecoveryDirectory, "fresh-deleted-20261229.md");
+        File.WriteAllText(oldFile, "old");
+        File.WriteAllText(freshFile, "fresh");
+        File.SetLastWriteTime(oldFile, DateTime.Now.AddDays(-45));
+
+        int pruned = store.PruneExpiredRecoveryFiles(retentionDaysOverride: 30);
+        Assert.Equal(1, pruned);
+        Assert.False(File.Exists(oldFile));
+        Assert.True(File.Exists(freshFile));
+    }
+
+    [Fact]
+    public void WorkspaceStore_ExportSingleNotePackageIncludesOnlyReferencedAssets()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        byte[] fakePng1 = [137, 80, 78, 71, 13, 10, 26, 10, 1];
+        byte[] fakePng2 = [137, 80, 78, 71, 13, 10, 26, 10, 2];
+        string usedRel = store.SaveImageBytes(fakePng1);
+        string unusedRel = store.SaveImageBytes(fakePng2);
+
+        var doc = store.CreateNote("单篇导出测试", "research");
+        doc.Body = $"关键结论见 [图1]({usedRel})\n\n---\n![图1]({usedRel})";
+        store.SaveNote(doc);
+
+        string zipPath = Path.Combine(_tempDir, "single-export.zip");
+        int exportedAssets = store.ExportSingleNotePackage(doc, zipPath);
+
+        Assert.Equal(1, exportedAssets);
+        Assert.True(File.Exists(zipPath));
+
+        using var zip = ZipFile.OpenRead(zipPath);
+        Assert.Contains(zip.Entries, e => e.FullName == $"notes/{doc.Id}.md");
+        Assert.Contains(zip.Entries, e => e.FullName == $"assets/{Path.GetFileName(usedRel)}");
+        Assert.DoesNotContain(zip.Entries, e => e.FullName == $"assets/{Path.GetFileName(unusedRel)}");
+    }
+
+    [Fact]
+    public void WorkspaceStore_SimulatedCrashTempFileAndRapidSavesPreserveData()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var doc = store.CreateNote("可靠性压测", null);
+
+        // Leave a simulated crashed .tmp file alongside real notes
+        File.WriteAllText(Path.Combine(store.Paths.NotesDirectory, $"{doc.Id}.md.99999.tmp"), "HALF_WRITTEN_CORRUPT");
+
+        for (int i = 1; i <= 25; i++)
+        {
+            doc.Body = $"第 {i} 次原子保存内容";
+            var res = store.SaveNote(doc);
+            Assert.Equal(SaveOutcomeKind.Saved, res.Kind);
+        }
+
+        var active = store.LoadAllActiveNotes();
+        Assert.Single(active);
+        Assert.Equal("第 25 次原子保存内容", active[0].Body);
     }
 
     public void Dispose()

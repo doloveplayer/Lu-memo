@@ -8,6 +8,7 @@ using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
+using LuMemo.Core.Reminders;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfButton = System.Windows.Controls.Button;
 using WpfColor = System.Windows.Media.Color;
@@ -30,6 +31,14 @@ public partial class OverviewWindow : Window
         InitializeComponent();
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: false);
         Loaded += (_, _) => RefreshList();
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (IsVisible)
+            RefreshList();
     }
 
     public void FocusSearchBox()
@@ -105,9 +114,9 @@ public partial class OverviewWindow : Window
                 FontWeight = FontWeights.SemiBold,
                 Padding = new Thickness(10, 4, 10, 4),
                 Margin = new Thickness(0, 0, 6, 4),
-                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(active ? "#0F172A" : "#FFFFFF")),
-                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(active ? "#FFFFFF" : "#475569")),
-                BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(active ? "#0F172A" : "#E2E8F0")),
+                Background = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BgWindow", "#FFFFFF"),
+                Foreground = active ? ThemeManager.GetBrush("PillActiveFg", "#FFFFFF") : ThemeManager.GetBrush("TextSecondary", "#475569"),
+                BorderBrush = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
                 BorderThickness = new Thickness(1),
                 Cursor = System.Windows.Input.Cursors.Hand
             };
@@ -125,8 +134,12 @@ public partial class OverviewWindow : Window
     {
         var card = new Border
         {
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(note.HasExternalUpdate ? "#FBFDFF" : "#FFFFFF")),
-            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(note.HasExternalUpdate ? "#BFDBFE" : "#E2E8F0")),
+            Background = note.HasExternalUpdate
+                ? ThemeManager.GetBrush("BgUnreadCard", "#FBFDFF")
+                : ThemeManager.GetBrush("BgWindow", "#FFFFFF"),
+            BorderBrush = note.HasExternalUpdate
+                ? ThemeManager.GetBrush("BorderUnread", "#BFDBFE")
+                : ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
             BorderThickness = new Thickness(1),
             CornerRadius = new CornerRadius(10),
             Padding = new Thickness(12, 10, 12, 10),
@@ -198,7 +211,7 @@ public partial class OverviewWindow : Window
             Text = note.Title,
             FontSize = 13.5,
             FontWeight = FontWeights.Bold,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#0F172A")),
+            Foreground = ThemeManager.GetBrush("TextPrimary", "#0F172A"),
             VerticalAlignment = VerticalAlignment.Center
         });
 
@@ -206,14 +219,14 @@ public partial class OverviewWindow : Window
         {
             titleGroup.Children.Add(new Border
             {
-                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#EFF6FF")),
+                Background = ThemeManager.GetBrush("AccentBg", "#EFF6FF"),
                 CornerRadius = new CornerRadius(9),
                 Padding = new Thickness(7, 1, 7, 1),
                 Margin = new Thickness(8, 0, 0, 0),
                 Child = new TextBlock
                 {
                     Text = "● 外部已更新",
-                    Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#1D4ED8")),
+                    Foreground = ThemeManager.GetBrush("AccentText", "#1D4ED8"),
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold
                 }
@@ -222,7 +235,7 @@ public partial class OverviewWindow : Window
 
         if (note.RemindAt.HasValue && note.RemindAt.Value <= DateTimeOffset.Now)
         {
-            titleGroup.Children.Add(new Border
+            var overdueBadge = new Border
             {
                 Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#FEE2E2")),
                 BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#FECACA")),
@@ -230,14 +243,37 @@ public partial class OverviewWindow : Window
                 CornerRadius = new CornerRadius(5),
                 Padding = new Thickness(6, 1, 6, 1),
                 Margin = new Thickness(8, 0, 0, 0),
+                Cursor = System.Windows.Input.Cursors.Hand,
+                ToolTip = "点击快速推迟或完成此提醒",
                 Child = new TextBlock
                 {
-                    Text = "提醒已到期",
+                    Text = "⏰ 已到期",
                     Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#B91C1C")),
                     FontSize = 10.5,
                     FontWeight = FontWeights.SemiBold
                 }
-            });
+            };
+            overdueBadge.MouseLeftButtonUp += (_, ev) =>
+            {
+                ev.Handled = true;
+                var sm = new WpfContextMenu();
+                var s15 = new WpfMenuItem { Header = "推迟 15 分钟" };
+                s15.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.Minutes15);
+                var s1h = new WpfMenuItem { Header = "推迟 1 小时" };
+                s1h.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.Hours1);
+                var stom = new WpfMenuItem { Header = "推迟至明天 09:00" };
+                stom.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.TomorrowMorning);
+                var ack = new WpfMenuItem { Header = "完成 / 清除提醒" };
+                ack.Click += (_, _) => _controller.AcknowledgeNoteReminder(noteId);
+                sm.Items.Add(s15);
+                sm.Items.Add(s1h);
+                sm.Items.Add(stom);
+                sm.Items.Add(new Separator());
+                sm.Items.Add(ack);
+                sm.PlacementTarget = overdueBadge;
+                sm.IsOpen = true;
+            };
+            titleGroup.Children.Add(overdueBadge);
         }
 
         topRow.Children.Add(titleGroup);
@@ -258,7 +294,7 @@ public partial class OverviewWindow : Window
             {
                 Text = preview,
                 FontSize = 12.5,
-                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#1E293B")),
+                Foreground = ThemeManager.GetBrush("TextBody", "#1E293B"),
                 TextTrimming = TextTrimming.CharacterEllipsis,
                 Margin = new Thickness(0, 0, 0, 5)
             });
@@ -274,7 +310,7 @@ public partial class OverviewWindow : Window
         {
             Text = rightMeta,
             FontSize = 11,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#64748B"))
+            Foreground = ThemeManager.GetBrush("TextMuted", "#64748B")
         };
         DockPanel.SetDock(rightTb, Dock.Right);
         metaRow.Children.Add(rightTb);
@@ -291,12 +327,45 @@ public partial class OverviewWindow : Window
         {
             Text = leftMeta,
             FontSize = 11,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#64748B")),
+            Foreground = ThemeManager.GetBrush("TextMuted", "#64748B"),
             TextTrimming = TextTrimming.CharacterEllipsis
         });
 
         stack.Children.Add(metaRow);
         card.Child = stack;
+
+        // Right-click menu on card: Reminder / Archive / Export / Delete
+        var cardMenu = new WpfContextMenu();
+        var openItem = new WpfMenuItem { Header = "打开便笺" };
+        openItem.Click += (_, _) => { Hide(); _controller.OpenNote(noteId); };
+        cardMenu.Items.Add(openItem);
+
+        var remindItem = new WpfMenuItem { Header = "⏰ 设置 / 修改提醒..." };
+        remindItem.Click += (_, _) =>
+        {
+            var dlg = new ReminderPickerDialog(note.RemindAt, note.RemindRepeat) { Owner = this };
+            if (dlg.ShowDialog() == true)
+                _controller.SetNoteReminder(note, dlg.ResultRemindAt, dlg.ResultRepeatWire);
+        };
+        cardMenu.Items.Add(remindItem);
+        cardMenu.Items.Add(new Separator());
+
+        var archiveItem = new WpfMenuItem { Header = "归档此便笺 (archive/)" };
+        archiveItem.Click += (_, _) => _controller.ArchiveNote(note);
+        cardMenu.Items.Add(archiveItem);
+
+        var exportItem = new WpfMenuItem { Header = "导出单篇便携包 (.zip)..." };
+        exportItem.Click += (_, _) => _controller.ExportSingleNoteInteractive(note, this);
+        cardMenu.Items.Add(exportItem);
+
+        var deleteItem = new WpfMenuItem { Header = "移入回收站 (recovery/)" };
+        deleteItem.Click += (_, _) =>
+        {
+            if (MessageBox.Show($"确定将「{note.Title}」移入回收站吗？（保留 {_controller.Config.Recovery.RetentionDays} 天，可随时恢复）", "移入回收站", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                _controller.DeleteNoteToRecovery(note);
+        };
+        cardMenu.Items.Add(deleteItem);
+        card.ContextMenu = cardMenu;
 
         card.MouseLeftButtonUp += (_, _) =>
         {
@@ -355,6 +424,10 @@ public partial class OverviewWindow : Window
     }
 
     private void CloseButton_Click(object sender, RoutedEventArgs e) => Hide();
+
+    private void OpenManagerButton_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkspaceManager(0);
+
+    private void OpenSettingsButton_Click(object sender, RoutedEventArgs e) => _controller.OpenSettingsWindow();
 
     private void OpenWorkspaceButton_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkspaceInExplorer();
 

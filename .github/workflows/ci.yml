@@ -1,0 +1,46 @@
+name: CI & Portable Build
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  build-and-test:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup .NET 10
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Restore and run unit tests
+        run: dotnet test src/LuMemo.sln -c Release --verbosity normal
+
+      - name: Publish portable win-x64 (ReadyToRun)
+        run: >
+          dotnet publish src/LuMemo.App/LuMemo.App.csproj
+          -c Release
+          -r win-x64
+          --no-self-contained
+          -p:PublishReadyToRun=true
+          -o publish/LuMemo-portable-win-x64
+
+      - name: Package portable zip
+        shell: pwsh
+        run: |
+          Copy-Item README.md publish/LuMemo-portable-win-x64/
+          Copy-Item LICENSE publish/LuMemo-portable-win-x64/
+          Compress-Archive -Path publish/LuMemo-portable-win-x64/* -DestinationPath publish/LuMemo-portable-win-x64.zip -Force
+
+      - name: Upload portable zip artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: LuMemo-portable-win-x64
+          path: publish/LuMemo-portable-win-x64.zip
+          retention-days: 30

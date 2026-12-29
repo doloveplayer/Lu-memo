@@ -12,6 +12,7 @@
         MinHeight="56"
         ResizeMode="CanResize"
         AllowDrop="True"
+        LocationChanged="Window_LocationChanged"
         SizeChanged="Window_SizeChanged"
         PreviewDragOver="Window_PreviewDragOver"
         Drop="Window_Drop"
@@ -89,11 +90,11 @@
         <!-- Expanded State: Full Floating Sticky Note Card -->
         <Border x:Name="ExpandedCardRoot"
                 Margin="6"
-                Background="#160F172A"
+                Background="{DynamicResource ShadowOuter}"
                 CornerRadius="14"
                 Padding="2,2,3,4">
-        <Border Background="#FFFFFF"
-                BorderBrush="#CBD5E1"
+        <Border Background="{DynamicResource BgWindow}"
+                BorderBrush="{DynamicResource BorderOuter}"
                 BorderThickness="1"
                 CornerRadius="12">
             <Grid>
@@ -107,8 +108,8 @@
 
                 <!-- Row 0: Spacious Draggable Title Bar (compact title + wide drag area + status pill + project pill) -->
                 <Border Grid.Row="0"
-                        Background="#FFFFFF"
-                        BorderBrush="#E2E8F0"
+                        Background="{DynamicResource BgWindow}"
+                        BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,0,0,1"
                         CornerRadius="12,12,0,0"
                         Padding="10,7,8,7"
@@ -146,7 +147,7 @@
                             <TextBlock x:Name="TitleDisplayBlock"
                                        FontSize="13.5"
                                        FontWeight="Bold"
-                                       Foreground="#0F172A"
+                                       Foreground="{DynamicResource TextPrimary}"
                                        MaxWidth="168"
                                        TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center"
@@ -158,9 +159,9 @@
                                      Visibility="Collapsed"
                                      FontSize="13.5"
                                      FontWeight="Bold"
-                                     Foreground="#0F172A"
-                                     Background="#F8FAFC"
-                                     BorderBrush="#93C5FD"
+                                     Foreground="{DynamicResource TextPrimary}"
+                                     Background="{DynamicResource BgInput}"
+                                     BorderBrush="{DynamicResource AccentBorder}"
                                      BorderThickness="1"
                                      Padding="4,1"
                                      MinWidth="84"
@@ -175,7 +176,7 @@
                                     Margin="3,0,0,0"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    Foreground="#94A3B8"
+                                    Foreground="{DynamicResource TextSubtle}"
                                     FontSize="11"
                                     Cursor="Hand"
                                     ToolTip="重命名便笺"
@@ -186,7 +187,7 @@
                                     Width="18" Height="20"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    Foreground="#94A3B8"
+                                    Foreground="{DynamicResource TextSubtle}"
                                     FontSize="11"
                                     Cursor="Hand"
                                     ToolTip="切换同组其他便笺"
@@ -197,16 +198,16 @@
                         <Border Grid.Column="2"
                                 Background="Transparent"
                                 Cursor="SizeAll"
-                                ToolTip="按住空白处自由拖动便笺 · 双击折叠单行" />
+                                ToolTip="按住空白处自由拖动便笺 · 双击折叠为状态胶囊" />
 
                         <!-- Column 3: Slim Flat Project Selector Pill -->
                         <Button x:Name="ProjectPillButton"
                                 Grid.Column="3"
                                 Margin="6,0,6,0"
                                 Padding="8,2"
-                                Background="#F8FAFC"
-                                Foreground="#475569"
-                                BorderBrush="#E2E8F0"
+                                Background="{DynamicResource BgFooter}"
+                                Foreground="{DynamicResource TextSecondary}"
+                                BorderBrush="{DynamicResource BorderDefault}"
                                 BorderThickness="1"
                                 FontSize="11"
                                 FontWeight="SemiBold"
@@ -228,17 +229,17 @@
                                     Width="24" Height="24"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    Foreground="#64748B"
+                                    Foreground="{DynamicResource TextMuted}"
                                     FontSize="12"
                                     Cursor="Hand"
-                                    ToolTip="折叠为极简单行标题栏"
+                                    ToolTip="折叠为左上角状态胶囊"
                                     Click="FoldButton_Click" />
                             <Button x:Name="PinButton"
                                     Content="📌"
                                     Width="24" Height="24"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    Foreground="#64748B"
+                                    Foreground="{DynamicResource TextMuted}"
                                     FontSize="12"
                                     Cursor="Hand"
                                     ToolTip="钉住到桌面（抽屉+图钉模式）"
@@ -248,7 +249,7 @@
                                     Width="24" Height="24"
                                     Background="Transparent"
                                     BorderThickness="0"
-                                    Foreground="#64748B"
+                                    Foreground="{DynamicResource TextMuted}"
                                     FontSize="15"
                                     Cursor="Hand"
                                     ToolTip="关闭回收纳条"
@@ -261,8 +262,8 @@
                 <Border x:Name="ConflictBanner"
                         Grid.Row="1"
                         Visibility="Collapsed"
-                        Background="#FFFBEB"
-                        BorderBrush="#FCD34D"
+                        Background="{DynamicResource ConflictBg}"
+                        BorderBrush="{DynamicResource ConflictBorder}"
                         BorderThickness="0,0,0,1"
                         Padding="12,9">
                     <StackPanel>
@@ -271,74 +272,98 @@
                                 <TextBlock Text="已阻塞覆盖" Foreground="#991B1B" FontSize="10.5" FontWeight="Bold" />
                             </Border>
                             <TextBlock Text="⚠️ 检测到外部已修改此便笺，已暂停自动保存"
-                                       Foreground="#92400E"
+                                       Foreground="{DynamicResource ConflictText}"
                                        FontWeight="Bold"
                                        FontSize="12"
                                        TextWrapping="Wrap" />
                         </DockPanel>
                         <StackPanel Orientation="Horizontal">
                             <Button Content="保留我的版本" Click="ConflictKeepLocal_Click" Background="#D97706" Foreground="White" BorderThickness="0" Padding="9,4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand" />
-                            <Button Content="采用外部版本" Click="ConflictUseExternal_Click" Background="White" Foreground="#78350F" BorderBrush="#FCD34D" BorderThickness="1" Padding="9,4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand" />
-                            <Button Content="查看外部全文" Click="ConflictViewDiff_Click" Background="White" Foreground="#78350F" BorderBrush="#FCD34D" BorderThickness="1" Padding="9,4" FontSize="11.5" Cursor="Hand" />
+                            <Button Content="采用外部版本" Click="ConflictUseExternal_Click" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource ConflictText}" BorderBrush="{DynamicResource ConflictBorder}" BorderThickness="1" Padding="9,4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand" />
+                            <Button Content="并排对比差异" Click="ConflictViewDiff_Click" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource ConflictText}" BorderBrush="{DynamicResource ConflictBorder}" BorderThickness="1" Padding="9,4" FontSize="11.5" Cursor="Hand" />
                         </StackPanel>
-                        <TextBlock Text="无论怎么选，未选中的版本都会自动备份至 recovery/ 目录。" Foreground="#A16207" FontSize="10.5" Margin="0,5,0,0" />
+                        <TextBlock Text="无论怎么选，未选中的版本都会自动备份至 recovery/ 目录。" Foreground="{DynamicResource ConflictText}" Opacity="0.82" FontSize="10.5" Margin="0,5,0,0" />
                     </StackPanel>
                 </Border>
 
                 <!-- Row 2: Slim Apple-Notes-Style Formatting & Insert Toolbar -->
                 <Border x:Name="FormatToolbar"
                         Grid.Row="2"
-                        Background="#FAFBFD"
-                        BorderBrush="#EEF2F6"
+                        Background="{DynamicResource BgSubtle}"
+                        BorderBrush="{DynamicResource BorderSubtle}"
                         BorderThickness="0,0,0,1"
                         Padding="10,4">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- Font Size Controls -->
-                        <Button Content="A-" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#475569" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="减小字号" Click="FontSizeDown_Click" Focusable="False" />
-                        <TextBlock x:Name="FontSizeLabel" Text="14" Width="22" TextAlignment="Center" VerticalAlignment="Center" FontSize="11" Foreground="#64748B" />
-                        <Button Content="A+" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#475569" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="增大字号" Click="FontSizeUp_Click" Focusable="False" />
-
-                        <!-- Color Picker Button -->
-                        <Button x:Name="ColorPickerButton"
-                                Width="26" Height="22"
-                                Margin="2,0,2,0"
+                    <DockPanel>
+                        <Button x:Name="ReminderButton"
+                                DockPanel.Dock="Right"
+                                Content="⏰"
+                                Padding="6,2"
+                                Margin="4,0,0,0"
                                 Background="Transparent"
-                                BorderThickness="0"
+                                BorderBrush="Transparent"
+                                BorderThickness="1"
+                                Foreground="{DynamicResource TextMuted}"
+                                FontSize="11"
+                                FontWeight="SemiBold"
                                 Cursor="Hand"
-                                ToolTip="字体颜色"
+                                ToolTip="设置或修改便笺提醒"
                                 Focusable="False"
-                                Click="ColorPickerButton_Click">
-                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
-                                <TextBlock Text="A" FontSize="11.5" FontWeight="Bold" Foreground="#1E293B" HorizontalAlignment="Center" Margin="0,-2,0,0" />
-                                <Border x:Name="ActiveColorBar" Width="13" Height="2.5" Background="#2563EB" CornerRadius="1" />
-                            </StackPanel>
-                        </Button>
-
-                        <!-- Bold / Italic / Strike -->
-                        <Button Content="B" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="12" FontWeight="Bold" Cursor="Hand" ToolTip="加粗 (Ctrl+B)" Click="BoldButton_Click" Focusable="False" />
-                        <Button Content="I" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="12" FontStyle="Italic" FontFamily="Georgia" Cursor="Hand" ToolTip="斜体 (Ctrl+I)" Click="ItalicButton_Click" Focusable="False" />
-                        <Button Width="24" Height="22" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="删除线" Click="StrikeButton_Click" Focusable="False">
-                            <TextBlock Text="S" FontSize="12" Foreground="#334155" TextDecorations="Strikethrough" />
-                        </Button>
-
-                        <Border Width="1" Height="14" Background="#DDE3EC" Margin="6,0,6,0" />
-
-                        <!-- Quick Insert: Circular Todo / Apple-Notes Table / Continuous Screenshot / Fold Images -->
-                        <Button Content="○ 待办" Padding="6,2" Margin="0,0,3,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="添加圆形待办事项" Click="AddTodoButton_Click" Focusable="False" />
-                        <Button Content="⊞ 表格" Padding="6,2" Margin="0,0,3,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="插入或追加一行自定义表格" Click="InsertTableButton_Click" Focusable="False" />
-                        <Button x:Name="ToggleImagesButton" Content="▾ 图片" Padding="6,2" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="折叠 / 展开下方图片区" Click="ToggleImagesButton_Click" Focusable="False" Visibility="Collapsed" />
-                        <Button Content="📷 截图" Padding="7,2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" Foreground="#1D4ED8" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" ToolTip="内置框选与连续截图 (Ctrl+Alt+A)" Click="ContinuousCaptureButton_Click" Focusable="False">
+                                Click="ReminderButton_Click">
                             <Button.Resources>
                                 <Style TargetType="Border">
                                     <Setter Property="CornerRadius" Value="5" />
                                 </Style>
                             </Button.Resources>
                         </Button>
-                    </StackPanel>
+
+                        <WrapPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <!-- Font Size Controls -->
+                            <Button Content="A-" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="减小字号" Click="FontSizeDown_Click" Focusable="False" />
+                            <TextBlock x:Name="FontSizeLabel" Text="14" Width="22" TextAlignment="Center" VerticalAlignment="Center" FontSize="11" Foreground="{DynamicResource TextMuted}" />
+                            <Button Content="A+" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="增大字号" Click="FontSizeUp_Click" Focusable="False" />
+
+                            <!-- Color Picker Button -->
+                            <Button x:Name="ColorPickerButton"
+                                    Width="26" Height="22"
+                                    Margin="2,0,2,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Cursor="Hand"
+                                    ToolTip="字体颜色"
+                                    Focusable="False"
+                                    Click="ColorPickerButton_Click">
+                                <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                    <TextBlock Text="A" FontSize="11.5" FontWeight="Bold" Foreground="{DynamicResource TextBody}" HorizontalAlignment="Center" Margin="0,-2,0,0" />
+                                    <Border x:Name="ActiveColorBar" Width="13" Height="2.5" Background="#2563EB" CornerRadius="1" />
+                                </StackPanel>
+                            </Button>
+
+                            <!-- Bold / Italic / Strike -->
+                            <Button Content="B" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="12" FontWeight="Bold" Cursor="Hand" ToolTip="加粗 (Ctrl+B)" Click="BoldButton_Click" Focusable="False" />
+                            <Button Content="I" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="12" FontStyle="Italic" FontFamily="Georgia" Cursor="Hand" ToolTip="斜体 (Ctrl+I)" Click="ItalicButton_Click" Focusable="False" />
+                            <Button Width="24" Height="22" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="删除线" Click="StrikeButton_Click" Focusable="False">
+                                <TextBlock Text="S" FontSize="12" Foreground="{DynamicResource TextSecondary}" TextDecorations="Strikethrough" />
+                            </Button>
+
+                            <Border Width="1" Height="14" Background="{DynamicResource BorderDefault}" Margin="5,0,5,0" />
+
+                            <!-- Quick Insert: Circular Todo / Apple-Notes Table / Continuous Screenshot / Fold Images -->
+                            <Button Content="○ 待办" Padding="5,2" Margin="0,0,2,0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Cursor="Hand" ToolTip="添加圆形待办事项" Click="AddTodoButton_Click" Focusable="False" />
+                            <Button Content="⊞ 表格" Padding="5,2" Margin="0,0,2,0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Cursor="Hand" ToolTip="插入或追加一行自定义表格" Click="InsertTableButton_Click" Focusable="False" />
+                            <Button x:Name="ToggleImagesButton" Content="▾ 图片" Padding="5,2" Margin="0,0,3,0" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSecondary}" FontSize="11.5" Cursor="Hand" ToolTip="折叠 / 展开下方图片区" Click="ToggleImagesButton_Click" Focusable="False" Visibility="Collapsed" />
+                            <Button Content="📷 截图" Padding="7,2" Background="{DynamicResource AccentBg}" BorderBrush="{DynamicResource AccentBorder}" BorderThickness="1" Foreground="{DynamicResource AccentText}" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" ToolTip="内置框选与连续截图 (Ctrl+Alt+A)" Click="ContinuousCaptureButton_Click" Focusable="False">
+                                <Button.Resources>
+                                    <Style TargetType="Border">
+                                        <Setter Property="CornerRadius" Value="5" />
+                                    </Style>
+                                </Button.Resources>
+                            </Button>
+                        </WrapPanel>
+                    </DockPanel>
                 </Border>
 
                 <!-- Row 3: Split Text Area (Top) + Draggable Divider & Zoom Bar + Masonry Image Gallery (Bottom) -->
-                <Grid x:Name="BodyContainer" Grid.Row="3" Background="#FFFFFF">
+                <Grid x:Name="BodyContainer" Grid.Row="3" Background="{DynamicResource BgWindow}">
                     <Grid x:Name="VisualContentGrid">
                         <Grid.RowDefinitions>
                             <RowDefinition x:Name="TextSectionRow" Height="*" MinHeight="88" />
@@ -359,7 +384,8 @@
                                              BorderThickness="0"
                                              FontFamily="Microsoft YaHei UI, Segoe UI"
                                              FontSize="13.5"
-                                             Foreground="#1E293B"
+                                             Foreground="{DynamicResource TextBody}"
+                                             CaretBrush="{DynamicResource TextPrimary}"
                                              MinHeight="64"
                                              AcceptsReturn="True"
                                              AcceptsTab="True"
@@ -379,7 +405,7 @@
                                                 DockPanel.Dock="Right"
                                                 Background="Transparent"
                                                 BorderThickness="0"
-                                                Foreground="#94A3B8"
+                                                Foreground="{DynamicResource TextSubtle}"
                                                 FontSize="11"
                                                 Cursor="Hand"
                                                 Click="CollapseDoneButton_Click" />
@@ -387,7 +413,7 @@
                                                 HorizontalAlignment="Left"
                                                 Background="Transparent"
                                                 BorderThickness="0"
-                                                Foreground="#64748B"
+                                                Foreground="{DynamicResource TextMuted}"
                                                 FontSize="11.5"
                                                 Cursor="Hand"
                                                 Click="AddTodoButton_Click" />
@@ -396,14 +422,14 @@
 
                                 <!-- 3. Apple-Notes-Style Customizable Grid Table -->
                                 <StackPanel x:Name="TableSectionPanel" Visibility="Collapsed" Margin="0,10,0,4">
-                                    <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Background="#FFFFFF">
+                                    <Border BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" CornerRadius="4" Background="{DynamicResource TableCellBg}">
                                         <Grid x:Name="EditableTableGrid" />
                                     </Border>
                                     <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
-                                        <Button Content="+ 行" Click="TableAddRow_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
-                                        <Button Content="+ 列" Click="TableAddCol_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
-                                        <Button Content="- 行" Click="TableRemoveRow_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
-                                        <Button Content="- 列" Click="TableRemoveCol_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,12,0" Cursor="Hand" />
+                                        <Button Content="+ 行" Click="TableAddRow_Click" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                        <Button Content="+ 列" Click="TableAddCol_Click" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                        <Button Content="- 行" Click="TableRemoveRow_Click" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSubtle}" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                        <Button Content="- 列" Click="TableRemoveCol_Click" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextSubtle}" FontSize="11" Margin="0,0,12,0" Cursor="Hand" />
                                         <Button Content="删除表格" Click="TableDelete_Click" Background="Transparent" BorderThickness="0" Foreground="#DC2626" FontSize="11" Cursor="Hand" />
                                     </StackPanel>
                                 </StackPanel>
@@ -421,19 +447,20 @@
                                       ResizeBehavior="PreviousAndNext"
                                       Background="Transparent"
                                       Cursor="SizeNS"
+                                      DragCompleted="GallerySplitter_DragCompleted"
                                       ToolTip="上下拖动调节文字区与图片区高度">
                             <GridSplitter.Template>
                                 <ControlTemplate TargetType="GridSplitter">
                                     <Grid Background="Transparent">
-                                        <Border Height="1" Background="#E2E8F0" VerticalAlignment="Center" />
-                                        <Border Width="32" Height="3" CornerRadius="1.5" Background="#CBD5E1" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                        <Border Height="1" Background="{DynamicResource BorderDefault}" VerticalAlignment="Center" />
+                                        <Border Width="32" Height="3" CornerRadius="1.5" Background="{DynamicResource BorderOuter}" HorizontalAlignment="Center" VerticalAlignment="Center" />
                                     </Grid>
                                 </ControlTemplate>
                             </GridSplitter.Template>
                         </GridSplitter>
 
                         <!-- Bottom: Masonry Auto-Packed Image Gallery + Compact Zoom Slider Bar -->
-                        <Grid x:Name="ImageGallerySection" Grid.Row="2" Visibility="Collapsed" Background="#FAFBFD">
+                        <Grid x:Name="ImageGallerySection" Grid.Row="2" Visibility="Collapsed" Background="{DynamicResource BgSubtle}">
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto" />
                                 <RowDefinition Height="*" />
@@ -441,7 +468,7 @@
 
                             <DockPanel Grid.Row="0" Margin="12,3,12,4">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-                                    <TextBlock Text="预览" FontSize="10.5" Foreground="#94A3B8" VerticalAlignment="Center" Margin="0,0,5,0" />
+                                    <TextBlock Text="预览" FontSize="10.5" Foreground="{DynamicResource TextSubtle}" VerticalAlignment="Center" Margin="0,0,5,0" />
                                     <Slider x:Name="ImageZoomSlider"
                                             Width="84"
                                             Minimum="100"
@@ -455,7 +482,7 @@
                                 </StackPanel>
                                 <TextBlock Text="拖入正文生成标签 · 单击放大 · 双击原图 · 📌 钉到屏幕"
                                            FontSize="10.5"
-                                           Foreground="#94A3B8"
+                                           Foreground="{DynamicResource TextSubtle}"
                                            VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis" />
                             </DockPanel>
@@ -479,8 +506,8 @@
                              TextWrapping="Wrap"
                              FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
                              FontSize="12"
-                             Foreground="#1E293B"
-                             Background="#F8FAFC"
+                             Foreground="{DynamicResource TextBody}"
+                             Background="{DynamicResource BgRaw}"
                              BorderThickness="0"
                              Padding="14,10"
                              VerticalScrollBarVisibility="Auto"
@@ -490,8 +517,8 @@
                 <!-- Row 4: Slim Footer Bar with Symmetrical Bottom-Left & Bottom-Right Resize Grips -->
                 <Border x:Name="FooterBar"
                         Grid.Row="4"
-                        Background="#F8FAFC"
-                        BorderBrush="#E2E8F0"
+                        Background="{DynamicResource BgFooter}"
+                        BorderBrush="{DynamicResource BorderDefault}"
                         BorderThickness="0,1,0,0"
                         CornerRadius="0,0,12,12">
                     <Grid>
@@ -499,7 +526,7 @@
                             <TextBlock x:Name="SaveStatusText"
                                        DockPanel.Dock="Right"
                                        Text="已自动保存"
-                                       Foreground="#94A3B8"
+                                       Foreground="{DynamicResource TextSubtle}"
                                        FontSize="11"
                                        VerticalAlignment="Center" />
 
@@ -508,7 +535,7 @@
                                         Content="&lt;/&gt; 源码"
                                         Click="RawToggleButton_Click"
                                         Background="Transparent"
-                                        Foreground="#64748B"
+                                        Foreground="{DynamicResource TextMuted}"
                                         BorderThickness="0"
                                         Padding="6,2"
                                         FontSize="11"
@@ -517,11 +544,22 @@
                                 <Button Content="外部打开"
                                         Click="OpenExternalButton_Click"
                                         Background="Transparent"
-                                        Foreground="#64748B"
+                                        Foreground="{DynamicResource TextMuted}"
                                         BorderThickness="0"
                                         Padding="6,2"
                                         FontSize="11"
+                                        Margin="0,0,6,0"
                                         Cursor="Hand" />
+                                <Button x:Name="MoreActionsButton"
+                                        Content="⋯ 更多"
+                                        Click="MoreActionsButton_Click"
+                                        Background="Transparent"
+                                        Foreground="{DynamicResource TextMuted}"
+                                        BorderThickness="0"
+                                        Padding="6,2"
+                                        FontSize="11"
+                                        Cursor="Hand"
+                                        ToolTip="提醒 / 归档 / 导出 / 移入回收站" />
                             </StackPanel>
                         </DockPanel>
 

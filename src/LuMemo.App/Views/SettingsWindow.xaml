@@ -1,0 +1,165 @@
+<Window x:Class="LuMemo.App.Views.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Lu-memo 设置"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        SizeToContent="Height"
+        Width="480"
+        WindowStartupLocation="CenterScreen"
+        ResizeMode="NoResize"
+        KeyDown="Window_KeyDown">
+    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="14" Padding="2,2,3,4">
+        <Border Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" CornerRadius="12" Padding="16,14">
+            <StackPanel>
+                <!-- Header -->
+                <DockPanel Margin="0,0,0,12" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <Button DockPanel.Dock="Right" Content="×" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" FontSize="15" Cursor="Hand" Click="CancelButton_Click" />
+                    <TextBlock Text="⚙ 设置" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                </DockPanel>
+
+                <!-- Theme Section -->
+                <TextBlock Text="外观主题" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
+                <StackPanel x:Name="ThemeButtonsPanel" Orientation="Horizontal" Margin="0,0,0,14" />
+
+                <!-- Behavior Section -->
+                <TextBlock Text="启动与交互" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
+                <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,14">
+                    <StackPanel>
+                        <CheckBox x:Name="AutoStartCheck"
+                                  Content="开机自动启动（后台静默停靠在屏幕边缘）"
+                                  Foreground="{DynamicResource TextBody}"
+                                  FontSize="12.5"
+                                  Margin="0,0,0,8" />
+
+                        <CheckBox x:Name="HoverPreviewCheck"
+                                  Content="鼠标停靠边缘细条时自动展开收纳条（永不抢焦点）"
+                                  Foreground="{DynamicResource TextBody}"
+                                  FontSize="12.5"
+                                  Margin="0,0,0,6"
+                                  Checked="HoverPreviewCheck_Changed"
+                                  Unchecked="HoverPreviewCheck_Changed" />
+
+                        <DockPanel x:Name="HoverDelayRow" Margin="22,0,0,8">
+                            <TextBlock x:Name="HoverDelayValueText"
+                                       DockPanel.Dock="Right"
+                                       Text="300 ms"
+                                       Width="52"
+                                       TextAlignment="Right"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextMuted}"
+                                       VerticalAlignment="Center" />
+                            <TextBlock Text="悬停触发延迟"
+                                       FontSize="11.5"
+                                       Foreground="{DynamicResource TextMuted}"
+                                       VerticalAlignment="Center"
+                                       Margin="0,0,10,0" />
+                            <Slider x:Name="HoverDelaySlider"
+                                    Minimum="150"
+                                    Maximum="800"
+                                    TickFrequency="50"
+                                    IsSnapToTickEnabled="True"
+                                    Value="300"
+                                    VerticalAlignment="Center"
+                                    ValueChanged="HoverDelaySlider_ValueChanged" />
+                        </DockPanel>
+
+                        <CheckBox x:Name="NotifyWaitingReviewCheck"
+                                  Content="外部将便笺状态改为「待人工审核」时弹出轻通知"
+                                  Foreground="{DynamicResource TextBody}"
+                                  FontSize="12.5"
+                                  Margin="0,0,0,8" />
+
+                        <DockPanel>
+                            <TextBox x:Name="RetentionDaysBox"
+                                     DockPanel.Dock="Right"
+                                     Width="60"
+                                     Height="24"
+                                     Padding="6,2"
+                                     FontSize="12"
+                                     HorizontalContentAlignment="Center"
+                                     VerticalContentAlignment="Center"
+                                     Background="{DynamicResource BgInput}"
+                                     Foreground="{DynamicResource TextPrimary}"
+                                     BorderBrush="{DynamicResource BorderOuter}"
+                                     BorderThickness="1"
+                                     Text="30" />
+                            <TextBlock Text="回收站（recovery/）文件自动保留天数"
+                                       FontSize="12"
+                                       Foreground="{DynamicResource TextBody}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </StackPanel>
+                </Border>
+
+                <!-- Global Hotkeys Section -->
+                <DockPanel Margin="0,0,0,6">
+                    <Button DockPanel.Dock="Right"
+                            Content="恢复默认"
+                            Click="ResetHotkeys_Click"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="{DynamicResource AccentText}"
+                            FontSize="11.5"
+                            Cursor="Hand" />
+                    <TextBlock Text="全局快捷键（点击输入框后直接按下组合键）"
+                               FontSize="11.5"
+                               FontWeight="SemiBold"
+                               Foreground="{DynamicResource TextMuted}"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+
+                <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,10">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="170" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Text="显示 / 隐藏边缘收纳条" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                        <TextBox x:Name="HkToggleDockBox" Grid.Row="0" Grid.Column="1" Height="27" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Text="新建快速草稿" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                        <TextBox x:Name="HkQuickDraftBox" Grid.Row="1" Grid.Column="1" Height="27" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Text="打开总览面板" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                        <TextBox x:Name="HkOverviewBox" Grid.Row="2" Grid.Column="1" Height="27" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+
+                        <TextBlock Grid.Row="3" Grid.Column="0" Text="内置连续截图" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" />
+                        <TextBox x:Name="HkCaptureBox" Grid.Row="3" Grid.Column="1" Height="27" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+                    </Grid>
+                </Border>
+
+                <!-- Conflict Warning Banner -->
+                <Border x:Name="HotkeyConflictBanner"
+                        Visibility="Collapsed"
+                        Background="#FEF2F2"
+                        BorderBrush="#FECACA"
+                        BorderThickness="1"
+                        CornerRadius="8"
+                        Padding="10,7"
+                        Margin="0,0,0,10">
+                    <TextBlock x:Name="HotkeyConflictText"
+                               Foreground="#B91C1C"
+                               FontSize="11.5"
+                               TextWrapping="Wrap" />
+                </Border>
+
+                <!-- Footer Buttons -->
+                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                    <Button Content="取消" Click="CancelButton_Click" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Padding="14,5" FontSize="12" Margin="0,0,8,0" Cursor="Hand" />
+                    <Button Content="保存并应用" Click="SaveButton_Click" Background="#2563EB" Foreground="White" BorderThickness="0" Padding="16,5" FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
+                </StackPanel>
+            </StackPanel>
+        </Border>
+    </Border>
+</Window>

@@ -1,0 +1,37 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <SolidColorBrush x:Key="BgWindow" Color="#161B26" />
+    <SolidColorBrush x:Key="BgDock" Color="#F5161B26" />
+    <SolidColorBrush x:Key="BgSubtle" Color="#1C2332" />
+    <SolidColorBrush x:Key="BgFooter" Color="#1A2130" />
+    <SolidColorBrush x:Key="BgInput" Color="#0F141F" />
+    <SolidColorBrush x:Key="BgHover" Color="#263042" />
+    <SolidColorBrush x:Key="BgUnreadCard" Color="#1A2740" />
+    <SolidColorBrush x:Key="BgRaw" Color="#111622" />
+    <SolidColorBrush x:Key="ShadowOuter" Color="#55000000" />
+
+    <SolidColorBrush x:Key="BorderOuter" Color="#334155" />
+    <SolidColorBrush x:Key="BorderDefault" Color="#2A3548" />
+    <SolidColorBrush x:Key="BorderSubtle" Color="#232D3F" />
+    <SolidColorBrush x:Key="BorderUnread" Color="#3B82F6" />
+
+    <SolidColorBrush x:Key="TextPrimary" Color="#F1F5F9" />
+    <SolidColorBrush x:Key="TextBody" Color="#E2E8F0" />
+    <SolidColorBrush x:Key="TextSecondary" Color="#CBD5E1" />
+    <SolidColorBrush x:Key="TextMuted" Color="#94A3B8" />
+    <SolidColorBrush x:Key="TextSubtle" Color="#64748B" />
+
+    <SolidColorBrush x:Key="AccentBg" Color="#1E3A5F" />
+    <SolidColorBrush x:Key="AccentBorder" Color="#2563EB" />
+    <SolidColorBrush x:Key="AccentText" Color="#93C5FD" />
+
+    <SolidColorBrush x:Key="PillActiveBg" Color="#3B82F6" />
+    <SolidColorBrush x:Key="PillActiveFg" Color="#FFFFFF" />
+
+    <SolidColorBrush x:Key="TableHeaderBg" Color="#1F2738" />
+    <SolidColorBrush x:Key="TableCellBg" Color="#161B26" />
+
+    <SolidColorBrush x:Key="ConflictBg" Color="#332510" />
+    <SolidColorBrush x:Key="ConflictBorder" Color="#B45309" />
+    <SolidColorBrush x:Key="ConflictText" Color="#FDE68A" />
+</ResourceDictionary>

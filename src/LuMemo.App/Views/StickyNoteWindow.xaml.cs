@@ -14,6 +14,7 @@ using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
+using LuMemo.Core.Reminders;
 using LuMemo.Core.Storage;
 using Path = System.IO.Path;
 
@@ -73,6 +74,8 @@ public partial class StickyNoteWindow : Window
     private Point _capsuleDownPos;
     private double _currentFontSize = RichTextMarkdownConverter.DefaultFontSize;
     private string _currentColorHex = "#2563EB";
+    private bool _applyingLayout;
+    private bool _pendingStartFolded;
 
     public StickyNoteWindow(WorkspaceController controller, NoteDocument doc, bool startPinned = false)
     {
@@ -105,9 +108,102 @@ public partial class StickyNoteWindow : Window
         };
 
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: false);
+        Loaded += (_, _) =>
+        {
+            if (_pendingStartFolded)
+            {
+                _pendingStartFolded = false;
+                SetFolded(true);
+            }
+        };
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
 
         ReloadFromDocument(doc);
         UpdatePinVisual();
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (!_isDirty)
+        {
+            ReloadFromDocument(_doc);
+        }
+        else
+        {
+            ProseRichBox.Document.Foreground = ThemeManager.GetBrush("TextBody", "#1E293B");
+            RebuildTodoChecklist();
+            RebuildEditableTable();
+            UpdateProjectVisual();
+            UpdateReminderVisual();
+            UpdatePinVisual();
+        }
+    }
+
+    public void ApplySavedLayout(NoteWindowLayout layout)
+    {
+        _applyingLayout = true;
+        try
+        {
+            _expandedWidth = Math.Clamp(layout.Width > 200 ? layout.Width : 476, MinWidth, 1400);
+            _expandedHeight = Math.Clamp(layout.Height > 140 ? layout.Height : 560, 180, 1100);
+            Width = _expandedWidth;
+            Height = _expandedHeight;
+
+            if (layout.Left.HasValue && layout.Top.HasValue)
+            {
+                double vLeft = SystemParameters.VirtualScreenLeft;
+                double vTop = SystemParameters.VirtualScreenTop;
+                double vRight = vLeft + SystemParameters.VirtualScreenWidth;
+                double vBottom = vTop + SystemParameters.VirtualScreenHeight;
+
+                Left = Math.Clamp(layout.Left.Value, vLeft + 8, Math.Max(vLeft + 8, vRight - 140));
+                Top = Math.Clamp(layout.Top.Value, vTop + 8, Math.Max(vTop + 8, vBottom - 80));
+            }
+
+            _savedGalleryHeight = Math.Clamp(layout.GalleryHeight > 80 ? layout.GalleryHeight : 215, 96, 600);
+            _isImagesCollapsed = layout.IsImagesCollapsed;
+            if (ImageZoomSlider != null)
+                ImageZoomSlider.Value = Math.Clamp(layout.ImageZoom > 80 ? layout.ImageZoom : 185, ImageZoomSlider.Minimum, ImageZoomSlider.Maximum);
+
+            UpdateGallerySectionVisibility(_masonryCards.Count);
+            if (!_isImagesCollapsed && _masonryCards.Count > 0)
+                GallerySectionRow.Height = new GridLength(_savedGalleryHeight);
+
+            _pendingStartFolded = layout.IsFolded;
+        }
+        finally
+        {
+            _applyingLayout = false;
+        }
+    }
+
+    public NoteWindowLayout CaptureLayoutState()
+    {
+        double w = _isFolded ? _expandedWidth : (ActualWidth > 180 ? ActualWidth : Width);
+        double h = _isFolded ? _expandedHeight : (ActualHeight > 120 ? ActualHeight : Height);
+        double galH = (!_isImagesCollapsed && GallerySectionRow.Height.IsAbsolute && GallerySectionRow.Height.Value >= 80)
+            ? GallerySectionRow.Height.Value
+            : _savedGalleryHeight;
+
+        return new NoteWindowLayout
+        {
+            Left = double.IsNaN(Left) ? null : Math.Round(Left, 1),
+            Top = double.IsNaN(Top) ? null : Math.Round(Top, 1),
+            Width = Math.Round(w, 1),
+            Height = Math.Round(h, 1),
+            IsFolded = _isFolded,
+            GalleryHeight = Math.Round(galH, 1),
+            ImageZoom = Math.Round(ImageZoomSlider?.Value ?? 185, 1),
+            IsImagesCollapsed = _isImagesCollapsed
+        };
+    }
+
+    private void PersistLayoutState()
+    {
+        if (_applyingLayout || !IsLoaded)
+            return;
+        _controller.SaveNoteWindowLayout(_doc.Id, CaptureLayoutState());
     }
 
     public bool IsPinned => _isPinned;
@@ -132,6 +228,7 @@ public partial class StickyNoteWindow : Window
             CapsuleTitleText.Text = _doc.Title;
             UpdateStatusVisual();
             UpdateProjectVisual();
+            UpdateReminderVisual();
 
             ProseRichBox.Document = RichTextMarkdownConverter.MarkdownToFlowDocument(
                 _structured.ProseMarkdown,
@@ -216,6 +313,8 @@ public partial class StickyNoteWindow : Window
             ResizeMode = ResizeMode.CanResize;
             Dispatcher.BeginInvoke(ArrangeMasonryGallery, DispatcherPriority.Loaded);
         }
+
+        PersistLayoutState();
     }
 
     public void FlushAndClose()
@@ -234,6 +333,37 @@ public partial class StickyNoteWindow : Window
     }
 
     public void RefreshStatusPill() => UpdateStatusVisual();
+    public void RefreshProjectPill() => UpdateProjectVisual();
+
+    private void UpdateReminderVisual()
+    {
+        if (!_doc.RemindAt.HasValue)
+        {
+            ReminderButton.Content = "⏰";
+            ReminderButton.Foreground = ThemeManager.GetBrush("TextMuted", "#64748B");
+            ReminderButton.Background = Brushes.Transparent;
+            ReminderButton.BorderBrush = Brushes.Transparent;
+            ReminderButton.ToolTip = "设置便笺提醒";
+            return;
+        }
+
+        bool overdue = _doc.RemindAt.Value <= DateTimeOffset.Now;
+        var rep = ReminderRepeatCodec.Parse(_doc.RemindRepeat);
+        string repSuffix = rep == ReminderRepeat.None ? "" : $" · {rep.ToDisplayName()}";
+        string timeText = _doc.RemindAt.Value.LocalDateTime.ToString("MM-dd HH:mm");
+
+        ReminderButton.Content = overdue ? "⏰ 已到期" : $"⏰ {timeText}";
+        ReminderButton.Foreground = overdue
+            ? RichTextMarkdownConverter.BrushFromHex("#B91C1C")
+            : ThemeManager.GetBrush("AccentText", "#1D4ED8");
+        ReminderButton.Background = overdue
+            ? RichTextMarkdownConverter.BrushFromHex("#FEE2E2")
+            : ThemeManager.GetBrush("AccentBg", "#EFF6FF");
+        ReminderButton.BorderBrush = overdue
+            ? RichTextMarkdownConverter.BrushFromHex("#FECACA")
+            : ThemeManager.GetBrush("AccentBorder", "#BFDBFE");
+        ReminderButton.ToolTip = $"提醒时间：{_doc.RemindAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}{repSuffix}（点击修改或清除）";
+    }
 
     private void UpdateStatusVisual()
     {
@@ -275,15 +405,21 @@ public partial class StickyNoteWindow : Window
             ? "草稿 ▾"
             : $"{_controller.Config.Projects.FirstOrDefault(p => p.Id == _doc.Project)?.Name ?? _doc.Project} ▾";
         ProjectPillButton.Content = projLabel;
-        ProjectPillButton.Foreground = RichTextMarkdownConverter.BrushFromHex(_doc.IsDraft ? "#64748B" : "#1D4ED8");
-        ProjectPillButton.Background = RichTextMarkdownConverter.BrushFromHex(_doc.IsDraft ? "#F8FAFC" : "#EFF6FF");
-        ProjectPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(_doc.IsDraft ? "#E2E8F0" : "#DBEAFE");
+        ProjectPillButton.Foreground = _doc.IsDraft
+            ? ThemeManager.GetBrush("TextMuted", "#64748B")
+            : ThemeManager.GetBrush("AccentText", "#1D4ED8");
+        ProjectPillButton.Background = _doc.IsDraft
+            ? ThemeManager.GetBrush("BgFooter", "#F8FAFC")
+            : ThemeManager.GetBrush("AccentBg", "#EFF6FF");
+        ProjectPillButton.BorderBrush = _doc.IsDraft
+            ? ThemeManager.GetBrush("BorderDefault", "#E2E8F0")
+            : ThemeManager.GetBrush("AccentBorder", "#DBEAFE");
     }
 
     private void UpdatePinVisual()
     {
-        PinButton.Background = _isPinned ? RichTextMarkdownConverter.BrushFromHex("#EFF6FF") : Brushes.Transparent;
-        PinButton.Foreground = _isPinned ? RichTextMarkdownConverter.BrushFromHex("#2563EB") : RichTextMarkdownConverter.BrushFromHex("#64748B");
+        PinButton.Background = _isPinned ? ThemeManager.GetBrush("AccentBg", "#EFF6FF") : Brushes.Transparent;
+        PinButton.Foreground = _isPinned ? ThemeManager.GetBrush("AccentText", "#2563EB") : ThemeManager.GetBrush("TextMuted", "#64748B");
         Topmost = true;
     }
 
@@ -399,7 +535,10 @@ public partial class StickyNoteWindow : Window
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
                 TextWrapping = TextWrapping.Wrap,
-                Foreground = RichTextMarkdownConverter.BrushFromHex(item.IsCompleted ? "#94A3B8" : "#1E293B"),
+                Foreground = item.IsCompleted
+                    ? ThemeManager.GetBrush("TextSubtle", "#94A3B8")
+                    : ThemeManager.GetBrush("TextBody", "#1E293B"),
+                CaretBrush = ThemeManager.GetBrush("TextPrimary", "#0F172A"),
                 TextDecorations = item.IsCompleted ? TextDecorations.Strikethrough : null,
                 VerticalContentAlignment = VerticalAlignment.Center
             };
@@ -480,15 +619,15 @@ public partial class StickyNoteWindow : Window
 
                 var cellBorder = new Border
                 {
-                    BorderBrush = RichTextMarkdownConverter.BrushFromHex("#E2E8F0"),
+                    BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
                     BorderThickness = new Thickness(
                         left: c == 0 ? 0 : 1,
                         top: r == 0 ? 0 : 1,
                         right: 0,
                         bottom: 0),
                     Background = r == 0
-                        ? RichTextMarkdownConverter.BrushFromHex("#F8FAFC")
-                        : Brushes.White,
+                        ? ThemeManager.GetBrush("TableHeaderBg", "#F8FAFC")
+                        : ThemeManager.GetBrush("TableCellBg", "#FFFFFF"),
                     Padding = new Thickness(7, 5, 7, 5)
                 };
 
@@ -497,7 +636,10 @@ public partial class StickyNoteWindow : Window
                     Text = _structured.Table.Rows[rowIdx][colIdx],
                     FontSize = 12.5,
                     FontWeight = r == 0 ? FontWeights.SemiBold : FontWeights.Normal,
-                    Foreground = RichTextMarkdownConverter.BrushFromHex(r == 0 ? "#334155" : "#1E293B"),
+                    Foreground = r == 0
+                        ? ThemeManager.GetBrush("TextSecondary", "#334155")
+                        : ThemeManager.GetBrush("TextBody", "#1E293B"),
+                    CaretBrush = ThemeManager.GetBrush("TextPrimary", "#0F172A"),
                     Background = Brushes.Transparent,
                     BorderThickness = new Thickness(0),
                     TextWrapping = TextWrapping.Wrap,
@@ -1436,6 +1578,11 @@ public partial class StickyNoteWindow : Window
             };
             menu.Items.Add(mi);
         }
+        menu.Items.Add(new Separator());
+        var manageProj = new MenuItem { Header = "⚙ 管理项目..." };
+        manageProj.Click += (_, _) => _controller.OpenWorkspaceManager(0);
+        menu.Items.Add(manageProj);
+
         menu.PlacementTarget = ProjectPillButton;
         menu.IsOpen = true;
     }
@@ -1477,6 +1624,7 @@ public partial class StickyNoteWindow : Window
         UpdateGallerySectionVisibility(_masonryCards.Count);
         if (!_isImagesCollapsed)
             Dispatcher.BeginInvoke(ArrangeMasonryGallery, DispatcherPriority.Loaded);
+        PersistLayoutState();
     }
 
     private void ImageZoomSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
@@ -1484,6 +1632,19 @@ public partial class StickyNoteWindow : Window
         if (!IsLoaded) return;
         _perImageWidthOverride.Clear();
         ArrangeMasonryGallery();
+        PersistLayoutState();
+    }
+
+    private void GallerySplitter_DragCompleted(object sender, DragCompletedEventArgs e)
+    {
+        if (GallerySectionRow.Height.IsAbsolute && GallerySectionRow.Height.Value >= 80)
+            _savedGalleryHeight = GallerySectionRow.Height.Value;
+        PersistLayoutState();
+    }
+
+    private void Window_LocationChanged(object? sender, EventArgs e)
+    {
+        PersistLayoutState();
     }
 
     private void GalleryScroll_SizeChanged(object sender, SizeChangedEventArgs e)
@@ -1506,6 +1667,7 @@ public partial class StickyNoteWindow : Window
     {
         if (!_isFolded && e.WidthChanged)
             ArrangeMasonryGallery();
+        PersistLayoutState();
     }
 
     private void BottomLeftResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
@@ -1636,6 +1798,66 @@ public partial class StickyNoteWindow : Window
         OpenWithSystemShell(_doc.FilePath);
     }
 
+    private void ReminderButton_Click(object sender, RoutedEventArgs e)
+    {
+        var dlg = new ReminderPickerDialog(_doc.RemindAt, _doc.RemindRepeat) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            CommitSave();
+            _controller.SetNoteReminder(_doc, dlg.ResultRemindAt, dlg.ResultRepeatWire);
+        }
+    }
+
+    private void MoreActionsButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+
+        var remindMi = new MenuItem { Header = "⏰ 设置 / 修改提醒..." };
+        remindMi.Click += (_, _) => ReminderButton_Click(sender, e);
+        menu.Items.Add(remindMi);
+
+        if (_doc.RemindAt.HasValue && _doc.RemindAt.Value <= DateTimeOffset.Now)
+        {
+            var ackMi = new MenuItem { Header = "✓ 完成 / 推进当前到期提醒" };
+            ackMi.Click += (_, _) => _controller.AcknowledgeNoteReminder(_doc.Id);
+            menu.Items.Add(ackMi);
+        }
+
+        menu.Items.Add(new Separator());
+
+        var archiveMi = new MenuItem { Header = "归档此便笺 (移入 archive/)" };
+        archiveMi.Click += (_, _) =>
+        {
+            CommitSave();
+            _controller.ArchiveNote(_doc);
+        };
+        menu.Items.Add(archiveMi);
+
+        var exportMi = new MenuItem { Header = "导出单篇便携包 (.zip)..." };
+        exportMi.Click += (_, _) =>
+        {
+            CommitSave();
+            _controller.ExportSingleNoteInteractive(_doc, this);
+        };
+        menu.Items.Add(exportMi);
+
+        var deleteMi = new MenuItem { Header = "移入回收站 (recovery/)" };
+        deleteMi.Click += (_, _) =>
+        {
+            if (MessageBox.Show($"确定将「{_doc.Title}」移入回收站吗？（保留 {_controller.Config.Recovery.RetentionDays} 天，可随时恢复）", "移入回收站", MessageBoxButton.YesNo, MessageBoxImage.Question) == MessageBoxResult.Yes)
+                _controller.DeleteNoteToRecovery(_doc);
+        };
+        menu.Items.Add(deleteMi);
+
+        menu.Items.Add(new Separator());
+        var mgrMi = new MenuItem { Header = "🗂 打开工作区管理 / 归档 / 回收站..." };
+        mgrMi.Click += (_, _) => _controller.OpenWorkspaceManager(1);
+        menu.Items.Add(mgrMi);
+
+        menu.PlacementTarget = MoreActionsButton;
+        menu.IsOpen = true;
+    }
+
     private void ConflictKeepLocal_Click(object sender, RoutedEventArgs e)
     {
         SyncUiIntoDocument();
@@ -1656,8 +1878,18 @@ public partial class StickyNoteWindow : Window
 
     private void ConflictViewDiff_Click(object sender, RoutedEventArgs e)
     {
-        var ext = _doc.ConflictExternalContent ?? "(无外部内容)";
-        MessageBox.Show(ext, $"外部磁盘版本 — {_doc.Title}", MessageBoxButton.OK, MessageBoxImage.Information);
+        SyncUiIntoDocument();
+        string localSnapshot = FrontMatterCodec.Serialize(_doc);
+        string ext = _doc.ConflictExternalContent ?? "(无外部内容)";
+
+        var dlg = new ConflictDiffWindow(_doc.Title, localSnapshot, ext) { Owner = this };
+        if (dlg.ShowDialog() == true)
+        {
+            if (dlg.Resolution == ConflictResolutionChoice.KeepLocal)
+                ConflictKeepLocal_Click(sender, e);
+            else if (dlg.Resolution == ConflictResolutionChoice.UseExternal)
+                ConflictUseExternal_Click(sender, e);
+        }
     }
 
     private void Window_Deactivated(object sender, EventArgs e)

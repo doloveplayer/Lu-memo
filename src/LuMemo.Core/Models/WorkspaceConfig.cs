@@ -38,6 +38,39 @@ public sealed class WorkspaceConfig
 
     [JsonPropertyName("pinned_note_ids")]
     public List<string> PinnedNoteIds { get; set; } = [];
+
+    [JsonPropertyName("notify_on_waiting_review")]
+    public bool NotifyOnWaitingReview { get; set; } = true;
+
+    [JsonPropertyName("window_layouts")]
+    public Dictionary<string, NoteWindowLayout> WindowLayouts { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+}
+
+public sealed class NoteWindowLayout
+{
+    [JsonPropertyName("left")]
+    public double? Left { get; set; }
+
+    [JsonPropertyName("top")]
+    public double? Top { get; set; }
+
+    [JsonPropertyName("width")]
+    public double Width { get; set; } = 476;
+
+    [JsonPropertyName("height")]
+    public double Height { get; set; } = 560;
+
+    [JsonPropertyName("is_folded")]
+    public bool IsFolded { get; set; }
+
+    [JsonPropertyName("gallery_height")]
+    public double GalleryHeight { get; set; } = 215;
+
+    [JsonPropertyName("image_zoom")]
+    public double ImageZoom { get; set; } = 185;
+
+    [JsonPropertyName("is_images_collapsed")]
+    public bool IsImagesCollapsed { get; set; }
 }
 
 public sealed class DockConfig

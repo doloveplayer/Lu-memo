@@ -76,6 +76,7 @@ source: manual
 | `next_action` | string \| null | 否 | 恢复工作时最具体的下一步行动 |
 | `blocked_by` | string \| null | 否 | 当前阻塞或等待原因 |
 | `remind_at` | string \| null | 否 | 便笺级下次提醒时间（ISO 8601 带时区），无提醒则为 `null` |
+| `remind_repeat` | string \| null | 否 | 可选重复规则：`daily`（每天）、`weekdays`（每个工作日）、`weekly`（每周）；不重复时可省略或设为 `null` |
 | `source` | string | 否 | 最近一次写入来源，如 `manual`、`cli`、`agent:<name>` |
 
 ### 2.2 标准状态枚举 (`status`)

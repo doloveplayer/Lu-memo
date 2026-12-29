@@ -45,6 +45,15 @@ public partial class EdgeDockWindow : Window
             RefreshTabs();
             SnapToConfiguredEdge();
         };
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => RefreshTabs();
+
+    public void UpdateHoverConfig()
+    {
+        _hoverTimer.Interval = TimeSpan.FromMilliseconds(Math.Clamp(_controller.Config.Dock.HoverDelayMs, 120, 1500));
     }
 
     public void ShowWithoutStealingFocus()
@@ -69,19 +78,21 @@ public partial class EdgeDockWindow : Window
         // 2. Drafts tab
         var drafts = _controller.GetNotesForGroup(null);
         bool draftsUnread = drafts.Any(n => n.HasExternalUpdate);
+        int draftsOverdue = drafts.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= DateTimeOffset.Now);
         TabsPanel.Children.Add(BuildDockButton(
             label: "草稿",
             isActive: false,
             hasUnread: draftsUnread,
-            overdueCount: 0,
-            onClick: () => _controller.OpenGroup(null)));
+            overdueCount: draftsOverdue,
+            onClick: () => _controller.OpenGroup(null),
+            tooltip: $"草稿区 ({drafts.Count})"));
 
         // Divider
         TabsPanel.Children.Add(new Border
         {
             Height = 1,
             Margin = new Thickness(8, 5, 8, 5),
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#E2E8F0"))
+            Background = ThemeManager.GetBrush("BorderDefault", "#E2E8F0")
         });
 
         // 3. Configured project tabs
@@ -127,7 +138,9 @@ public partial class EdgeDockWindow : Window
             Text = label,
             FontSize = 12,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isActive ? "#1D4ED8" : "#334155")),
+            Foreground = isActive
+                ? ThemeManager.GetBrush("AccentText", "#1D4ED8")
+                : ThemeManager.GetBrush("TextSecondary", "#334155"),
             HorizontalAlignment = WpfHorizontalAlignment.Center,
             VerticalAlignment = WpfVerticalAlignment.Center
         };
@@ -179,8 +192,8 @@ public partial class EdgeDockWindow : Window
             Height = 34,
             Margin = new Thickness(0, 2, 0, 2),
             Padding = new Thickness(0),
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isActive ? "#EFF6FF" : "#00FFFFFF")),
-            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(isActive ? "#BFDBFE" : "#00FFFFFF")),
+            Background = isActive ? ThemeManager.GetBrush("AccentBg", "#EFF6FF") : WpfBrushes.Transparent,
+            BorderBrush = isActive ? ThemeManager.GetBrush("AccentBorder", "#BFDBFE") : WpfBrushes.Transparent,
             BorderThickness = new Thickness(1),
             Cursor = System.Windows.Input.Cursors.Hand,
             Focusable = false,

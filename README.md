@@ -4,8 +4,8 @@
 
 *Local-first, ultra-lightweight Windows desktop sticky notes designed for fast context resumption and human–AI agent collaboration.*
 
-> **项目当前状态：** `v0.1 — Phase 1 Native Prototype Complete`  
-> 已完成 Windows 原生 C# / WPF (.NET 10) Phase 1 原型并通过真实主机性能实测：**冷启动中位数 `737 ms`**、**6 便笺收纳态工作集 `90.23 MB`（私用 `44.93 MB`，0 子进程）**、**空闲 CPU `0%`**。下一步推进 Phase 2（完整 MVP：定时提醒、设置向导、深浅色与便携发布包）。
+> **项目当前状态：** `v0.2 — Phase 2 MVP Complete`  
+> 已完成 Windows 原生 C# / WPF (.NET 10) **Phase 2 日常主力便携版**并通过真实主机基准实测：**冷启动中位数 `756 ms`**、**6 便笺收纳态工作集 `91.77 MB`（私用 `45.45 MB`，0 子进程）**、**空闲 CPU `0%`**、**便携 zip 仅 `530.5 KB`**、**12 / 12 单元测试全通**。下一步推进 Phase 2.5（内置截图矩形/箭头/马赛克/文字标注）。
 
 ---
 
@@ -24,9 +24,11 @@ Lu-memo **不是**重型项目管理系统，也不是庞大知识库，它只�
 - **可自由拖动的边缘收纳 + 「抽屉 + 图钉」悬浮窗与状态色折叠胶囊**  
   收纳条默认贴屏幕右侧中段并支持自由拖动至任意边缘，默认点击/快捷键唤出（可选 300ms 悬停不抢焦点）；未钉住便笺切换自动收起，点击 `📌` 可多张并列常驻桌面，折叠后向左上角收缩为随状态颜色自然染色的圆润胶囊（`● 标题 · 状态`，单击展开、拖动移动）。
 - **零 Markdown 负担的极简编辑 + 内置连续截图**  
-  用户无需手写任何 Markdown 语法：提供类似 Apple Notes 的**纯文本富文本编辑**（字号、颜色、加粗、斜体、删除线）、**圆形待办列表**（原位划掉留日期、可一键折叠）与**可自由增删行列的极简表格**；内置原生轻量框选与**多次连续截图**（正文仅插极简小链接 `🖼 图1`，底部细分割线下方展示纯净图片，点击调 Windows 默认照片查看器以严控内存）。底层仍自动落盘为标准 Markdown + GFM 表格。
+  用户无需手写任何 Markdown 语法：提供类似 Apple Notes 的**纯文本富文本编辑**（字号、颜色、加粗、斜体、删除线）、**圆形待办列表**（原位划掉留日期、可一键折叠）与**可自由增删行列的极简表格**；内置原生轻量框选与**多次连续截图**（堆放至底部 Masonry 瀑布流图库，按需拖入正文生成极简 `图N` 胶囊，支持单击内联放大、双击调 Windows 默认照片查看器、`📌` 独立置顶屏幕）。底层仍自动落盘为标准 Markdown + GFM 表格。
+- **便笺级本地提醒、工作区管理与深浅动态主题**  
+  支持单次 / 每日 / 每个工作日 / 每周提醒，零轮询事件驱动调度 + 休眠唤醒单次补发，到期弹出不抢焦点的右下角交互通知（一键打开 / 推迟 15 分 / 1 小时 / 明天 / 完成）；内置图形化项目管理、归档库、30 天回收站、孤儿图安全清理、整工作区与单篇便携 `.zip` 导出、全量会话布局重启恢复及系统 / 浅色 / 深色动态切换。
 - **Markdown 唯一事实源 & 人机双向协作**  
-  UTF-8 Markdown + YAML Front Matter 存储，保留未知字段；外部编辑器或授权本地 Agent 修改后 ~1 秒刷新并亮未读蓝点，并发冲突时弹出冲突条并**暂停自动保存（阻塞覆盖）**，未选版本自动备份至 `recovery/`。
+  UTF-8 Markdown + YAML Front Matter 存储，保留未知字段；外部编辑器或授权本地 Agent 修改后 ~1 秒刷新并亮未读蓝点，并发冲突时弹出冲突条并**暂停自动保存（阻塞覆盖）**，提供**并排可视化差异对比窗**，未选版本自动备份至 `recovery/`。
 
 ## 规划技术路线
 
@@ -48,11 +50,11 @@ dotnet publish src/LuMemo.App/LuMemo.App.csproj -c Release -r win-x64 --no-self-
 # 3. 启动桌面应用（可选 --workspace 指定本地便笺目录）
 .\publish\portable-win-x64\LuMemo.exe --workspace .\local-workspace
 
-# 4. 运行本机性能基准测量脚本
-.\scripts\benchmark-phase1.ps1 -ExePath .\publish\portable-win-x64\LuMemo.exe
+# 4. 运行本机性能基准测量脚本（含冷启动 / 常驻内存 / 空闲 CPU / 20 截图内存）
+.\scripts\benchmark-phase2.ps1 -ExePath .\publish\portable-win-x64\LuMemo.exe
 ```
 
-默认全局快捷键（均可在 `config.json` 自定义）：
+默认全局快捷键（均可在「设置」界面图形化自定义并实时检测冲突）：
 - `Ctrl + Alt + Space`：显示 / 隐藏屏幕边缘收纳条
 - `Ctrl + Alt + N`：新建快速自由草稿
 - `Ctrl + Alt + O`：打开多项目与草稿总览（即打即搜）
@@ -85,7 +87,7 @@ Lu-memo/
 
 ## 文档索引
 
-- [性能与可靠性实测报告 (BENCHMARKS.md)](docs/BENCHMARKS.md) — Phase 1 冷启动 `737ms` / 内存 `90MB` / 空闲 CPU `0%` 实测对照
+- [性能与可靠性实测报告 (BENCHMARKS.md)](docs/BENCHMARKS.md) — Phase 2 冷启动 `756ms` / 内存 `91.8MB` / 空闲 CPU `0%` / 12 项核心单测实测报告
 - [数据与 Agent 协作规范 (DATA_FORMAT.md)](docs/DATA_FORMAT.md) — 目录结构、Front Matter 字段、状态枚举、原子写入与冲突阻塞协议
 - [架构设计与技术选型 (ARCHITECTURE.md)](docs/ARCHITECTURE.md) — 性能预算、原生架构方案与模块规划
 - [开发路线图 (ROADMAP.md)](docs/ROADMAP.md) — 从原生原型到 MVP、截图增强与本地 CLI 的演进计划
