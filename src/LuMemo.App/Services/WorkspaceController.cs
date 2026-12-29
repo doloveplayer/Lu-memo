@@ -781,10 +781,22 @@ public sealed class WorkspaceController : IDisposable
 
     public void PinImageToScreen(string fullPath, string label, double initialWidth, double initialHeight, Point? spawnTopLeft = null)
     {
-        var win = new PinnedImageWindow(fullPath, label, initialWidth, initialHeight, spawnTopLeft);
+        var win = new PinnedImageWindow(fullPath, label, initialWidth, initialHeight, spawnTopLeft, onImageSaved: OnPinnedImageSaved);
         _pinnedImages.Add(win);
         win.Closed += (_, _) => _pinnedImages.Remove(win);
         win.Show();
+    }
+
+    private void OnPinnedImageSaved(string fullPath)
+    {
+        foreach (var noteWin in _openWindows.Values)
+            noteWin.RefreshImageAsset(fullPath);
+
+        foreach (var pinWin in _pinnedImages)
+        {
+            if (string.Equals(pinWin.ImageFullPath, fullPath, StringComparison.OrdinalIgnoreCase))
+                pinWin.ReloadImageFromDisk();
+        }
     }
 
     public void ExitApplication()

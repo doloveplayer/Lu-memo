@@ -365,6 +365,12 @@ public partial class StickyNoteWindow : Window
     public void RefreshStatusPill() => UpdateStatusVisual();
     public void RefreshProjectPill() => UpdateProjectVisual();
 
+    public void RefreshImageAsset(string fullAssetPath)
+    {
+        if (_masonryCards.Any(c => string.Equals(c.FullPath, fullAssetPath, StringComparison.OrdinalIgnoreCase)))
+            RebuildImageGallery();
+    }
+
     private void UpdateReminderVisual()
     {
         if (!_doc.RemindAt.HasValue)
@@ -766,11 +772,13 @@ public partial class StickyNoteWindow : Window
 
             try
             {
+                byte[] imgBytes = File.ReadAllBytes(fullPath);
+                using var ms = new MemoryStream(imgBytes);
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
                 bmp.DecodePixelWidth = 840;
-                bmp.UriSource = new Uri(fullPath);
+                bmp.StreamSource = ms;
                 bmp.EndInit();
                 bmp.Freeze();
 

@@ -7,20 +7,88 @@
         Topmost="True"
         ShowInTaskbar="False"
         ResizeMode="NoResize"
-        KeyDown="Window_KeyDown"
+        LocationChanged="Window_LocationChanged"
+        SizeChanged="Window_SizeChanged"
+        PreviewKeyDown="Window_PreviewKeyDown"
         MouseWheel="Window_MouseWheel">
+    <Window.Resources>
+        <Style x:Key="PinToolBtn" TargetType="Button">
+            <Setter Property="Width" Value="28" />
+            <Setter Property="Height" Value="26" />
+            <Setter Property="Margin" Value="1,0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="Foreground" Value="#334155" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontWeight" Value="SemiBold" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="6">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#F1F5F9" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid x:Name="RootGrid"
           MouseEnter="RootGrid_MouseEnter"
-          MouseLeave="RootGrid_MouseLeave"
-          MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
-          MouseRightButtonUp="RootGrid_MouseRightButtonUp">
-        <Border BorderBrush="#3B82F6" BorderThickness="1.5" Background="#0F172A">
-            <Image x:Name="PinnedImageView"
-                   Stretch="Uniform"
-                   RenderOptions.BitmapScalingMode="HighQuality" />
+          MouseLeave="RootGrid_MouseLeave">
+        <Border x:Name="ImageBorder" BorderBrush="#3B82F6" BorderThickness="1.5" Background="#0F172A">
+            <!-- Image & Live Annotation Stage -->
+            <Grid x:Name="StageGrid"
+                  ClipToBounds="True"
+                  MouseLeftButtonDown="StageGrid_MouseLeftButtonDown"
+                  MouseMove="StageGrid_MouseMove"
+                  MouseLeftButtonUp="StageGrid_MouseLeftButtonUp"
+                  MouseRightButtonUp="StageGrid_MouseRightButtonUp">
+                <Image x:Name="PinnedImageView"
+                       Stretch="Fill"
+                       RenderOptions.BitmapScalingMode="HighQuality" />
+
+                <!-- Layer 1: Live pixel-block mosaic overlays (below vector strokes) -->
+                <Canvas x:Name="MosaicCanvas" IsHitTestVisible="False" />
+
+                <!-- Layer 2: Committed + live-preview vector annotations -->
+                <Canvas x:Name="AnnotationCanvas" IsHitTestVisible="False" />
+
+                <!-- Layer 3: Inline Chinese-IME text input for secondary annotations -->
+                <Canvas x:Name="TextInputCanvas" IsHitTestVisible="True">
+                    <TextBox x:Name="InlineTextBox"
+                             Visibility="Collapsed"
+                             MinWidth="84"
+                             MaxWidth="420"
+                             Padding="5,2"
+                             Background="#CCFFFFFF"
+                             BorderBrush="#38BDF8"
+                             BorderThickness="1.5"
+                             FontFamily="Microsoft YaHei UI, Segoe UI"
+                             FontWeight="SemiBold"
+                             FontSize="16"
+                             Foreground="#EF4444"
+                             AcceptsReturn="False"
+                             Cursor="IBeam"
+                             PreviewKeyDown="InlineTextBox_PreviewKeyDown"
+                             LostFocus="InlineTextBox_LostFocus" />
+                </Canvas>
+            </Grid>
         </Border>
 
-        <!-- Hover Overlay Chrome: Label + Close + Bottom-Left/Right Aspect-Preserving Resize Grips -->
+        <!-- Hover Overlay Chrome (normal viewing mode) -->
         <Grid x:Name="HoverOverlay" Visibility="Collapsed">
             <Border Background="#CC0F172A"
                     CornerRadius="4"
@@ -35,21 +103,37 @@
                            FontWeight="SemiBold" />
             </Border>
 
-            <Button Content="×"
-                    Width="22" Height="22"
-                    Margin="0,5,5,0"
-                    HorizontalAlignment="Right"
-                    VerticalAlignment="Top"
-                    Background="#CC0F172A"
-                    Foreground="White"
-                    BorderThickness="0"
-                    FontSize="13"
-                    Cursor="Hand"
-                    ToolTip="关闭贴图 (Esc)"
-                    Click="CloseButton_Click" />
+            <StackPanel Orientation="Horizontal"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        Margin="0,5,5,0">
+                <Button x:Name="EditAnnotateButton"
+                        Content="✎ 标注"
+                        Height="22"
+                        Padding="7,0"
+                        Margin="0,0,4,0"
+                        Background="#DD2563EB"
+                        Foreground="White"
+                        BorderThickness="0"
+                        FontSize="11"
+                        FontWeight="SemiBold"
+                        Cursor="Hand"
+                        ToolTip="二次标注此贴图（矩形 / 箭头 / 马赛克 / 文字）"
+                        Click="EditAnnotateButton_Click" />
+                <Button Content="×"
+                        Width="22" Height="22"
+                        Background="#CC0F172A"
+                        Foreground="White"
+                        BorderThickness="0"
+                        FontSize="13"
+                        Cursor="Hand"
+                        ToolTip="关闭贴图 (Esc)"
+                        Click="CloseButton_Click" />
+            </StackPanel>
 
             <!-- Bottom-Left Proportional Resize Grip -->
-            <Thumb Width="16" Height="16"
+            <Thumb x:Name="BottomLeftThumb"
+                   Width="16" Height="16"
                    HorizontalAlignment="Left"
                    VerticalAlignment="Bottom"
                    Cursor="SizeNESW"
@@ -65,7 +149,8 @@
             </Thumb>
 
             <!-- Bottom-Right Proportional Resize Grip -->
-            <Thumb Width="16" Height="16"
+            <Thumb x:Name="BottomRightThumb"
+                   Width="16" Height="16"
                    HorizontalAlignment="Right"
                    VerticalAlignment="Bottom"
                    Cursor="SizeNWSE"
@@ -80,5 +165,66 @@
                 </Thumb.Template>
             </Thumb>
         </Grid>
+
+        <!-- External Floating Secondary Annotation Toolbar (Popup floats cleanly below even tiny pinned images!) -->
+        <Popup x:Name="AnnotationPopup"
+               PlacementTarget="{Binding ElementName=ImageBorder}"
+               Placement="Bottom"
+               VerticalOffset="6"
+               AllowsTransparency="True"
+               StaysOpen="True"
+               IsOpen="False">
+            <Border Margin="4"
+                    Background="#180F172A"
+                    CornerRadius="11"
+                    Padding="1,1,2,3">
+                <Border Background="#FAFFFFFF"
+                        BorderBrush="#CBD5E1"
+                        BorderThickness="1"
+                        CornerRadius="10"
+                        Padding="7,5">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="RectToolBtn" Style="{StaticResource PinToolBtn}" Content="□" ToolTip="矩形框 (R)" Click="RectToolBtn_Click" />
+                        <Button x:Name="ArrowToolBtn" Style="{StaticResource PinToolBtn}" Content="↗" ToolTip="箭头 (A)" Click="ArrowToolBtn_Click" />
+                        <Button x:Name="MosaicToolBtn" Style="{StaticResource PinToolBtn}" Content="▦" ToolTip="马赛克遮挡 (M)" Click="MosaicToolBtn_Click" />
+                        <Button x:Name="TextToolBtn" Style="{StaticResource PinToolBtn}" Content="T" FontFamily="Georgia" ToolTip="文字标注 (T)" Click="TextToolBtn_Click" />
+
+                        <Border Width="1" Height="18" Background="#E2E8F0" Margin="5,0" />
+
+                        <StackPanel x:Name="ColorSwatchesPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                        <Border Width="1" Height="18" Background="#E2E8F0" Margin="5,0" />
+
+                        <StackPanel x:Name="SizeButtonsPanel" Orientation="Horizontal" VerticalAlignment="Center" />
+
+                        <Border Width="1" Height="18" Background="#E2E8F0" Margin="5,0" />
+
+                        <Button x:Name="UndoBtn" Style="{StaticResource PinToolBtn}" Content="↩" ToolTip="撤销本次新增标注 (Ctrl+Z)" Click="UndoBtn_Click" />
+                        <Button x:Name="CopyBtn" Style="{StaticResource PinToolBtn}" Content="📋" FontSize="12" ToolTip="复制当前画面到剪贴板 (Ctrl+C)" Click="CopyBtn_Click" />
+
+                        <Border Width="1" Height="18" Background="#E2E8F0" Margin="5,0" />
+
+                        <Button Content="✓ 保存"
+                                Click="SaveAnnotationsBtn_Click"
+                                Background="#2563EB"
+                                Foreground="White"
+                                BorderThickness="0"
+                                Padding="10,4"
+                                Margin="0,0,4,0"
+                                FontSize="11.5"
+                                FontWeight="SemiBold"
+                                Cursor="Hand"
+                                ToolTip="将新标注永久写入图片并刷新便笺图库 (Enter)" />
+
+                        <Button Style="{StaticResource PinToolBtn}"
+                                Content="✕"
+                                Width="24"
+                                Foreground="#64748B"
+                                ToolTip="放弃本次未保存标注并退出编辑 (Esc)"
+                                Click="CancelAnnotationsBtn_Click" />
+                    </StackPanel>
+                </Border>
+            </Border>
+        </Popup>
     </Grid>
 </Window>
