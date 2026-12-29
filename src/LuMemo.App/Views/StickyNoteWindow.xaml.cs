@@ -66,7 +66,11 @@ public partial class StickyNoteWindow : Window
     private string? _pendingSingleClickPath;
     private Point? _galleryDragStart;
     private MasonryCardEntry? _galleryDragCandidate;
+    private double _expandedWidth = 476;
     private double _expandedHeight = 560;
+    private bool _capsulePointerDown;
+    private bool _capsuleDragged;
+    private Point _capsuleDownPos;
     private double _currentFontSize = RichTextMarkdownConverter.DefaultFontSize;
     private string _currentColorHex = "#2563EB";
 
@@ -125,6 +129,7 @@ public partial class StickyNoteWindow : Window
         {
             TitleDisplayBlock.Text = _doc.Title;
             TitleEditBox.Text = _doc.Title;
+            CapsuleTitleText.Text = _doc.Title;
             UpdateStatusVisual();
             UpdateProjectVisual();
 
@@ -182,26 +187,34 @@ public partial class StickyNoteWindow : Window
         _isFolded = folded;
         if (folded)
         {
+            EndTitleRename(commit: true);
+            _expandedWidth = ActualWidth > 180 ? ActualWidth : _expandedWidth;
             _expandedHeight = ActualHeight > 120 ? ActualHeight : _expandedHeight;
-            ConflictBanner.Visibility = Visibility.Collapsed;
-            FormatToolbar.Visibility = Visibility.Collapsed;
-            BodyContainer.Visibility = Visibility.Collapsed;
-            FooterBar.Visibility = Visibility.Collapsed;
+
+            CapsuleTitleText.Text = _doc.Title;
+            UpdateStatusVisual();
+
+            ExpandedCardRoot.Visibility = Visibility.Collapsed;
+            FoldedCapsuleRoot.Visibility = Visibility.Visible;
+            CapsuleCloseButton.Visibility = Visibility.Collapsed;
+
             ResizeMode = ResizeMode.NoResize;
-            Height = 54;
-            FoldButton.Content = "▾";
-            FoldButton.ToolTip = "展开完整便笺";
+            MinWidth = 0;
+            MinHeight = 0;
+            SizeToContent = SizeToContent.WidthAndHeight;
         }
         else
         {
-            ConflictBanner.Visibility = _doc.IsConflictFrozen ? Visibility.Visible : Visibility.Collapsed;
-            FormatToolbar.Visibility = Visibility.Visible;
-            BodyContainer.Visibility = Visibility.Visible;
-            FooterBar.Visibility = Visibility.Visible;
-            ResizeMode = ResizeMode.CanResize;
+            FoldedCapsuleRoot.Visibility = Visibility.Collapsed;
+            ExpandedCardRoot.Visibility = Visibility.Visible;
+
+            SizeToContent = SizeToContent.Manual;
+            MinWidth = 320;
+            MinHeight = 56;
+            Width = _expandedWidth;
             Height = _expandedHeight;
-            FoldButton.Content = "—";
-            FoldButton.ToolTip = "折叠为极简单行标题栏";
+            ResizeMode = ResizeMode.CanResize;
+            Dispatcher.BeginInvoke(ArrangeMasonryGallery, DispatcherPriority.Loaded);
         }
     }
 
@@ -243,6 +256,17 @@ public partial class StickyNoteWindow : Window
         StatusPillButton.Content = sp;
         StatusPillButton.Background = RichTextMarkdownConverter.BrushFromHex(st.BackgroundHex);
         StatusPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(st.BorderHex);
+
+        // Naturally map status color (built-in or custom) onto the folded pill capsule
+        var fgBrush = RichTextMarkdownConverter.BrushFromHex(st.ForegroundHex);
+        CapsuleSurface.Background = RichTextMarkdownConverter.BrushFromHex(st.BackgroundHex);
+        CapsuleSurface.BorderBrush = RichTextMarkdownConverter.BrushFromHex(st.BorderHex);
+        CapsuleStatusDot.Fill = RichTextMarkdownConverter.BrushFromHex(st.DotHex);
+        CapsuleTitleText.Foreground = fgBrush;
+        CapsuleSepText.Foreground = fgBrush;
+        CapsuleStatusText.Foreground = fgBrush;
+        CapsuleStatusText.Text = st.DisplayName;
+        CapsuleCloseButton.Foreground = fgBrush;
     }
 
     private void UpdateProjectVisual()
@@ -1023,6 +1047,7 @@ public partial class StickyNoteWindow : Window
             if (updated != TitleDisplayBlock.Text)
             {
                 TitleDisplayBlock.Text = updated;
+                CapsuleTitleText.Text = updated;
                 _doc.Title = updated;
                 ScheduleAutoSave();
             }
@@ -1515,6 +1540,58 @@ public partial class StickyNoteWindow : Window
 
         Width = Math.Max(MinWidth, curW + e.HorizontalChange);
         Height = Math.Max(180, curH + e.VerticalChange);
+    }
+
+    private void CapsuleSurface_MouseEnter(object sender, MouseEventArgs e)
+    {
+        CapsuleCloseButton.Visibility = Visibility.Visible;
+    }
+
+    private void CapsuleSurface_MouseLeave(object sender, MouseEventArgs e)
+    {
+        if (!_capsulePointerDown)
+            CapsuleCloseButton.Visibility = Visibility.Collapsed;
+    }
+
+    private void CapsuleSurface_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _capsulePointerDown = true;
+        _capsuleDragged = false;
+        _capsuleDownPos = e.GetPosition(this);
+        CapsuleSurface.CaptureMouse();
+    }
+
+    private void CapsuleSurface_MouseMove(object sender, MouseEventArgs e)
+    {
+        if (!_capsulePointerDown || e.LeftButton != MouseButtonState.Pressed)
+            return;
+
+        var cur = e.GetPosition(this);
+        if (Math.Abs(cur.X - _capsuleDownPos.X) > 5 || Math.Abs(cur.Y - _capsuleDownPos.Y) > 5)
+        {
+            _capsuleDragged = true;
+            _capsulePointerDown = false;
+            CapsuleSurface.ReleaseMouseCapture();
+            DragMove();
+        }
+    }
+
+    private void CapsuleSurface_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        if (CapsuleSurface.IsMouseCaptured)
+            CapsuleSurface.ReleaseMouseCapture();
+
+        bool shouldExpand = _capsulePointerDown && !_capsuleDragged;
+        _capsulePointerDown = false;
+        _capsuleDragged = false;
+
+        if (shouldExpand)
+            SetFolded(false);
+    }
+
+    private void CapsuleCloseButton_PreviewMouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        _capsulePointerDown = false;
     }
 
     private void FoldButton_Click(object sender, RoutedEventArgs e) => SetFolded(!_isFolded);
