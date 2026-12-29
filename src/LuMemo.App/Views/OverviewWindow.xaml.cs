@@ -261,13 +261,13 @@ public partial class OverviewWindow : Window
                 s15.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.Minutes15);
                 var s1h = new WpfMenuItem { Header = "推迟 1 小时" };
                 s1h.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.Hours1);
-                var stom = new WpfMenuItem { Header = "推迟至明天 09:00" };
-                stom.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.TomorrowMorning);
+                var s24h = new WpfMenuItem { Header = "推迟 24 小时" };
+                s24h.Click += (_, _) => _controller.SnoozeNoteReminder(noteId, SnoozePreset.Hours24);
                 var ack = new WpfMenuItem { Header = "完成 / 清除提醒" };
                 ack.Click += (_, _) => _controller.AcknowledgeNoteReminder(noteId);
                 sm.Items.Add(s15);
                 sm.Items.Add(s1h);
-                sm.Items.Add(stom);
+                sm.Items.Add(s24h);
                 sm.Items.Add(new Separator());
                 sm.Items.Add(ack);
                 sm.PlacementTarget = overdueBadge;
@@ -343,9 +343,9 @@ public partial class OverviewWindow : Window
         var remindItem = new WpfMenuItem { Header = "⏰ 设置 / 修改提醒..." };
         remindItem.Click += (_, _) =>
         {
-            var dlg = new ReminderPickerDialog(note.RemindAt, note.RemindRepeat) { Owner = this };
+            var dlg = new ReminderPickerDialog(note.RemindAt, note.RemindRepeat, note.RemindNote) { Owner = this };
             if (dlg.ShowDialog() == true)
-                _controller.SetNoteReminder(note, dlg.ResultRemindAt, dlg.ResultRepeatWire);
+                _controller.SetNoteReminder(note, dlg.ResultRemindAt, dlg.ResultRepeatWire, dlg.ResultRemindNote);
         };
         cardMenu.Items.Add(remindItem);
         cardMenu.Items.Add(new Separator());

@@ -541,6 +541,7 @@ public sealed class WorkspaceStore : IDisposable
                 return ContainsIgnoreCase(n.Title, t)
                     || ContainsIgnoreCase(n.NextAction, t)
                     || ContainsIgnoreCase(n.BlockedBy, t)
+                    || ContainsIgnoreCase(n.RemindNote, t)
                     || ContainsIgnoreCase(n.Project, t)
                     || ContainsIgnoreCase(stInfo.DisplayName, t)
                     || ContainsIgnoreCase(n.StatusKey, t)
@@ -689,6 +690,7 @@ public sealed class WorkspaceStore : IDisposable
         if (!TryMergeField(baseDoc.BlockedBy, localDoc.BlockedBy, diskDoc.BlockedBy, out var blockedBy)) return false;
         if (!TryMergeField(baseDoc.RemindAt, localDoc.RemindAt, diskDoc.RemindAt, out var remindAt)) return false;
         if (!TryMergeField(baseDoc.RemindRepeat, localDoc.RemindRepeat, diskDoc.RemindRepeat, out var remindRepeat)) return false;
+        if (!TryMergeField(baseDoc.RemindNote, localDoc.RemindNote, diskDoc.RemindNote, out var remindNote)) return false;
 
         // Clean merge succeeded: preserve disk's raw front-matter lines (in case external added unknown fields).
         diskDoc.Project = project;
@@ -699,6 +701,7 @@ public sealed class WorkspaceStore : IDisposable
         diskDoc.BlockedBy = blockedBy;
         diskDoc.RemindAt = remindAt;
         diskDoc.RemindRepeat = remindRepeat;
+        diskDoc.RemindNote = remindNote;
         diskDoc.Body = localBodyChanged ? localDoc.Body : diskDoc.Body;
         diskDoc.Source = localDoc.Source;
         merged = diskDoc;

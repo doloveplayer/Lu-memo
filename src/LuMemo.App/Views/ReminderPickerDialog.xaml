@@ -21,15 +21,38 @@
                     <TextBlock Text="⏰ 设置便笺提醒" FontSize="13.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
                 </DockPanel>
 
-                <!-- Quick Presets -->
+                <!-- Quick Presets (15m / 1h / 24h only) -->
                 <TextBlock Text="快捷设定" FontSize="11.5" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold" Margin="0,0,0,6" />
                 <WrapPanel Margin="0,0,0,10">
-                    <Button Content="15 分钟后" Click="Preset15m_Click" Padding="9,4" Margin="0,0,6,6" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
-                    <Button Content="1 小时后" Click="Preset1h_Click" Padding="9,4" Margin="0,0,6,6" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
-                    <Button Content="今天 18:00" Click="PresetToday18_Click" Padding="9,4" Margin="0,0,6,6" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
-                    <Button Content="明天 09:00" Click="PresetTomorrow9_Click" Padding="9,4" Margin="0,0,6,6" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
-                    <Button Content="下周一 09:00" Click="PresetNextMonday_Click" Padding="9,4" Margin="0,0,6,6" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
+                    <Button Content="15 分钟后" Click="Preset15m_Click" Padding="11,4" Margin="0,0,8,4" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
+                    <Button Content="1 小时后" Click="Preset1h_Click" Padding="11,4" Margin="0,0,8,4" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
+                    <Button Content="24 小时后" Click="Preset24h_Click" Padding="11,4" Margin="0,0,0,4" FontSize="11.5" Background="{DynamicResource BgSubtle}" Foreground="{DynamicResource TextBody}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" Cursor="Hand" />
                 </WrapPanel>
+
+                <!-- Dedicated Optional Reminder Message -->
+                <TextBlock Text="提醒内容（选填）" FontSize="11.5" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold" Margin="0,0,0,5" />
+                <Grid Margin="0,0,0,10">
+                    <TextBox x:Name="RemindNoteBox"
+                             MinHeight="30"
+                             MaxHeight="64"
+                             Padding="8,5"
+                             FontSize="12.5"
+                             TextWrapping="Wrap"
+                             AcceptsReturn="False"
+                             Background="{DynamicResource BgInput}"
+                             Foreground="{DynamicResource TextPrimary}"
+                             CaretBrush="{DynamicResource TextPrimary}"
+                             BorderBrush="{DynamicResource BorderOuter}"
+                             BorderThickness="1"
+                             VerticalContentAlignment="Center"
+                             TextChanged="RemindNoteBox_TextChanged" />
+                    <TextBlock x:Name="RemindNotePlaceholder"
+                               Text="留空则默认弹出待办或正文首行..."
+                               FontSize="12"
+                               Foreground="{DynamicResource TextSubtle}"
+                               Margin="9,6,8,0"
+                               IsHitTestVisible="False" />
+                </Grid>
 
                 <!-- Date & Time -->
                 <TextBlock Text="日期与时间" FontSize="11.5" Foreground="{DynamicResource TextMuted}" FontWeight="SemiBold" Margin="0,0,0,5" />

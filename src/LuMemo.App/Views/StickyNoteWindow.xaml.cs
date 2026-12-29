@@ -178,10 +178,31 @@ public partial class StickyNoteWindow : Window
         }
     }
 
+    public void ApplyInheritedSize(double width, double height)
+    {
+        if (_isFolded)
+            return;
+        _applyingLayout = true;
+        try
+        {
+            _expandedWidth = Math.Clamp(width > 200 ? width : 476, MinWidth, 1400);
+            _expandedHeight = Math.Clamp(height > 140 ? height : 560, 180, 1100);
+            Width = _expandedWidth;
+            Height = _expandedHeight;
+        }
+        finally
+        {
+            _applyingLayout = false;
+        }
+        PersistLayoutState();
+    }
+
     public NoteWindowLayout CaptureLayoutState()
     {
-        double w = _isFolded ? _expandedWidth : (ActualWidth > 180 ? ActualWidth : Width);
-        double h = _isFolded ? _expandedHeight : (ActualHeight > 120 ? ActualHeight : Height);
+        double curW = ActualWidth > 180 ? ActualWidth : (!double.IsNaN(Width) && Width > 180 ? Width : _expandedWidth);
+        double curH = ActualHeight > 120 ? ActualHeight : (!double.IsNaN(Height) && Height > 120 ? Height : _expandedHeight);
+        double w = _isFolded ? _expandedWidth : curW;
+        double h = _isFolded ? _expandedHeight : curH;
         double galH = (!_isImagesCollapsed && GallerySectionRow.Height.IsAbsolute && GallerySectionRow.Height.Value >= 80)
             ? GallerySectionRow.Height.Value
             : _savedGalleryHeight;
@@ -319,6 +340,7 @@ public partial class StickyNoteWindow : Window
 
     public void FlushAndClose()
     {
+        PersistLayoutState();
         _autoSaveTimer.Stop();
         if (_isDirty && !_doc.IsConflictFrozen)
             CommitSave();
@@ -362,7 +384,8 @@ public partial class StickyNoteWindow : Window
         ReminderButton.BorderBrush = overdue
             ? RichTextMarkdownConverter.BrushFromHex("#FECACA")
             : ThemeManager.GetBrush("AccentBorder", "#BFDBFE");
-        ReminderButton.ToolTip = $"提醒时间：{_doc.RemindAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}{repSuffix}（点击修改或清除）";
+        string noteLine = string.IsNullOrWhiteSpace(_doc.RemindNote) ? "" : $"\n内容：{_doc.RemindNote}";
+        ReminderButton.ToolTip = $"提醒时间：{_doc.RemindAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}{repSuffix}{noteLine}\n（点击修改或清除）";
     }
 
     private void UpdateStatusVisual()
@@ -1600,7 +1623,7 @@ public partial class StickyNoteWindow : Window
                 FontWeight = note.Id == _doc.Id ? FontWeights.Bold : FontWeights.Normal
             };
             string targetId = note.Id;
-            mi.Click += (_, _) => _controller.OpenNote(targetId);
+            mi.Click += (_, _) => _controller.OpenNote(targetId, sourceLayout: CaptureLayoutState());
             menu.Items.Add(mi);
         }
         menu.Items.Add(new Separator());
@@ -1665,8 +1688,13 @@ public partial class StickyNoteWindow : Window
 
     private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (!_isFolded && e.WidthChanged)
-            ArrangeMasonryGallery();
+        if (!_isFolded && !_applyingLayout)
+        {
+            if (ActualWidth > 180) _expandedWidth = ActualWidth;
+            if (ActualHeight > 120) _expandedHeight = ActualHeight;
+            if (e.WidthChanged)
+                ArrangeMasonryGallery();
+        }
         PersistLayoutState();
     }
 
@@ -1800,11 +1828,11 @@ public partial class StickyNoteWindow : Window
 
     private void ReminderButton_Click(object sender, RoutedEventArgs e)
     {
-        var dlg = new ReminderPickerDialog(_doc.RemindAt, _doc.RemindRepeat) { Owner = this };
+        var dlg = new ReminderPickerDialog(_doc.RemindAt, _doc.RemindRepeat, _doc.RemindNote) { Owner = this };
         if (dlg.ShowDialog() == true)
         {
             CommitSave();
-            _controller.SetNoteReminder(_doc, dlg.ResultRemindAt, dlg.ResultRepeatWire);
+            _controller.SetNoteReminder(_doc, dlg.ResultRemindAt, dlg.ResultRepeatWire, dlg.ResultRemindNote);
         }
     }
 

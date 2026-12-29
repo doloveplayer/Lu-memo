@@ -107,6 +107,14 @@ public static class FrontMatterCodec
                 string.IsNullOrWhiteSpace(doc.RemindRepeat) ? "null" : EncodeScalar(doc.RemindRepeat, forceQuote: false)));
         }
 
+        bool hasRemindNoteInRaw = doc.RawFrontMatterLines.Any(l => TryExtractTopLevelKey(l, out var k) && k == "remind_note");
+        if (hasRemindNoteInRaw || !string.IsNullOrWhiteSpace(doc.RemindNote))
+        {
+            desiredFields.Insert(desiredFields.Count - 1, (
+                "remind_note",
+                string.IsNullOrWhiteSpace(doc.RemindNote) ? "null" : EncodeScalar(doc.RemindNote, forceQuote: true)));
+        }
+
         var desiredMap = desiredFields.ToDictionary(x => x.Key, x => x.EncodedValue, StringComparer.Ordinal);
         var patchedLines = new List<string>();
         var emittedKeys = new HashSet<string>(StringComparer.Ordinal);
@@ -206,6 +214,9 @@ public static class FrontMatterCodec
                     break;
                 case "remind_repeat":
                     doc.RemindRepeat = string.IsNullOrWhiteSpace(value) ? null : value.Trim().ToLowerInvariant();
+                    break;
+                case "remind_note":
+                    doc.RemindNote = string.IsNullOrWhiteSpace(value) ? null : value.Trim();
                     break;
                 case "source":
                     doc.Source = string.IsNullOrWhiteSpace(value) ? "manual" : value;

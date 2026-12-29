@@ -11,7 +11,7 @@ public partial class ReminderPickerDialog : Window
 {
     private ReminderRepeat _selectedRepeat;
 
-    public ReminderPickerDialog(DateTimeOffset? currentRemindAt, string? currentRepeatWire)
+    public ReminderPickerDialog(DateTimeOffset? currentRemindAt, string? currentRepeatWire, string? currentRemindNote = null)
     {
         InitializeComponent();
 
@@ -21,6 +21,8 @@ public partial class ReminderPickerDialog : Window
         var initial = currentRemindAt ?? DateTimeOffset.Now.AddHours(1);
         RemindDatePicker.SelectedDate = initial.LocalDateTime.Date;
         RemindTimeBox.Text = initial.LocalDateTime.ToString("HH:mm");
+        RemindNoteBox.Text = currentRemindNote ?? "";
+        RemindNotePlaceholder.Visibility = string.IsNullOrEmpty(RemindNoteBox.Text) ? Visibility.Visible : Visibility.Collapsed;
 
         RemindDatePicker.SelectedDateChanged += (_, _) => UpdatePreview();
         RemindTimeBox.TextChanged += (_, _) => UpdatePreview();
@@ -31,7 +33,13 @@ public partial class ReminderPickerDialog : Window
 
     public DateTimeOffset? ResultRemindAt { get; private set; }
     public string? ResultRepeatWire { get; private set; }
+    public string? ResultRemindNote { get; private set; }
     public bool Cleared { get; private set; }
+
+    private void RemindNoteBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        RemindNotePlaceholder.Visibility = string.IsNullOrEmpty(RemindNoteBox.Text) ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     private void BuildRepeatButtons()
     {
@@ -102,22 +110,7 @@ public partial class ReminderPickerDialog : Window
 
     private void Preset15m_Click(object sender, RoutedEventArgs e) => ApplyPreset(DateTime.Now.AddMinutes(15));
     private void Preset1h_Click(object sender, RoutedEventArgs e) => ApplyPreset(DateTime.Now.AddHours(1));
-
-    private void PresetToday18_Click(object sender, RoutedEventArgs e)
-    {
-        var t = DateTime.Today.AddHours(18);
-        if (t <= DateTime.Now) t = t.AddDays(1);
-        ApplyPreset(t);
-    }
-
-    private void PresetTomorrow9_Click(object sender, RoutedEventArgs e) => ApplyPreset(DateTime.Today.AddDays(1).AddHours(9));
-
-    private void PresetNextMonday_Click(object sender, RoutedEventArgs e)
-    {
-        int daysUntilMonday = ((int)DayOfWeek.Monday - (int)DateTime.Today.DayOfWeek + 7) % 7;
-        if (daysUntilMonday == 0) daysUntilMonday = 7;
-        ApplyPreset(DateTime.Today.AddDays(daysUntilMonday).AddHours(9));
-    }
+    private void Preset24h_Click(object sender, RoutedEventArgs e) => ApplyPreset(DateTime.Now.AddHours(24));
 
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
@@ -126,6 +119,8 @@ public partial class ReminderPickerDialog : Window
 
         ResultRemindAt = dt;
         ResultRepeatWire = _selectedRepeat.ToWireValue();
+        string note = RemindNoteBox.Text.Trim();
+        ResultRemindNote = string.IsNullOrEmpty(note) ? null : note;
         Cleared = false;
         DialogResult = true;
     }
@@ -134,6 +129,7 @@ public partial class ReminderPickerDialog : Window
     {
         ResultRemindAt = null;
         ResultRepeatWire = null;
+        ResultRemindNote = null;
         Cleared = true;
         DialogResult = true;
     }

@@ -58,6 +58,9 @@ public partial class ReminderToastWindow : Window
 
     private static string ExtractPreview(NoteDocument doc)
     {
+        if (!string.IsNullOrWhiteSpace(doc.RemindNote))
+            return doc.RemindNote.Trim();
+
         var parsed = StructuredBodyCodec.Parse(doc.Body);
         var openTodo = parsed.Todos.FirstOrDefault(t => !t.IsCompleted && !string.IsNullOrWhiteSpace(t.Text));
         if (openTodo != null)
@@ -88,10 +91,10 @@ public partial class ReminderToastWindow : Window
         _onSnooze(_noteId, SnoozePreset.Hours1);
     }
 
-    private void SnoozeTomorrow_Click(object sender, RoutedEventArgs e)
+    private void Snooze24h_Click(object sender, RoutedEventArgs e)
     {
         Close();
-        _onSnooze(_noteId, SnoozePreset.TomorrowMorning);
+        _onSnooze(_noteId, SnoozePreset.Hours24);
     }
 
     private void DoneButton_Click(object sender, RoutedEventArgs e)

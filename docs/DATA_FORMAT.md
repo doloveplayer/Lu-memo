@@ -77,6 +77,7 @@ source: manual
 | `blocked_by` | string \| null | 否 | 当前阻塞或等待原因 |
 | `remind_at` | string \| null | 否 | 便笺级下次提醒时间（ISO 8601 带时区），无提醒则为 `null` |
 | `remind_repeat` | string \| null | 否 | 可选重复规则：`daily`（每天）、`weekdays`（每个工作日）、`weekly`（每周）；不重复时可省略或设为 `null` |
+| `remind_note` | string \| null | 否 | 可选专属提醒文案（弹窗优先展示此内容；留空则自动展示首条待办或正文首行） |
 | `source` | string | 否 | 最近一次写入来源，如 `manual`、`cli`、`agent:<name>` |
 
 ### 2.2 标准状态枚举 (`status`)

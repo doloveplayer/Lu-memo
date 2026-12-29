@@ -30,6 +30,7 @@ public sealed class NoteDocument
     public string? BlockedBy { get; set; }
     public DateTimeOffset? RemindAt { get; set; }
     public string? RemindRepeat { get; set; }
+    public string? RemindNote { get; set; }
     public string Source { get; set; } = "manual";
 
     /// <summary>Markdown body text below the YAML Front Matter delimiter.</summary>

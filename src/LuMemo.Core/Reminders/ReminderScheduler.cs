@@ -14,7 +14,7 @@ public enum SnoozePreset
 {
     Minutes15,
     Hours1,
-    TomorrowMorning
+    Hours24
 }
 
 public static class ReminderRepeatCodec
@@ -180,6 +180,7 @@ public sealed class ReminderScheduler
         {
             doc.RemindAt = null;
             doc.RemindRepeat = null;
+            doc.RemindNote = null;
         }
         else
         {
@@ -190,8 +191,8 @@ public sealed class ReminderScheduler
     }
 
     /// <summary>
-    /// Snoozes a reminder by 15 minutes, 1 hour, or tomorrow 09:00 local time.
-    /// Preserves any configured repeat rule.
+    /// Snoozes a reminder by 15 minutes, 1 hour, or 24 hours.
+    /// Preserves any configured repeat rule and custom reminder note.
     /// </summary>
     public DateTimeOffset Snooze(NoteDocument doc, SnoozePreset preset, DateTimeOffset now)
     {
@@ -199,9 +200,7 @@ public sealed class ReminderScheduler
         {
             SnoozePreset.Minutes15 => now.AddMinutes(15),
             SnoozePreset.Hours1 => now.AddHours(1),
-            SnoozePreset.TomorrowMorning => new DateTimeOffset(
-                now.Date.AddDays(1).AddHours(9),
-                now.Offset),
+            SnoozePreset.Hours24 => now.AddHours(24),
             _ => now.AddMinutes(15)
         };
 

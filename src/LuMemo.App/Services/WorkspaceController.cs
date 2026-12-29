@@ -183,7 +183,7 @@ public sealed class WorkspaceController : IDisposable
         return created;
     }
 
-    public void OpenNote(string noteId, bool? asPinned = null, bool activate = true)
+    public void OpenNote(string noteId, bool? asPinned = null, bool activate = true, NoteWindowLayout? sourceLayout = null)
     {
         var doc = FindNote(noteId);
         if (doc == null)
@@ -198,6 +198,8 @@ public sealed class WorkspaceController : IDisposable
         {
             if (existing.IsFolded)
                 existing.SetFolded(false);
+            if (sourceLayout != null && !existing.IsPinned)
+                existing.ApplyInheritedSize(sourceLayout.Width, sourceLayout.Height);
             existing.Show();
             if (activate)
                 existing.Activate();
@@ -207,9 +209,11 @@ public sealed class WorkspaceController : IDisposable
 
         bool startPinned = asPinned ?? Config.PinnedNoteIds.Contains(doc.Id, StringComparer.OrdinalIgnoreCase);
 
-        // Drawer + Pin discipline: close previous unpinned drawer note when opening another unpinned note
+        // Capture current drawer size & position BEFORE closing so switching notes stays rock-steady
+        NoteWindowLayout? previousDrawerLayout = null;
         if (!startPinned && _activeDrawerWindow != null && !_activeDrawerWindow.IsPinned)
         {
+            previousDrawerLayout = _activeDrawerWindow.CaptureLayoutState();
             var toClose = _activeDrawerWindow;
             _activeDrawerWindow = null;
             toClose.FlushAndClose();
@@ -217,10 +221,56 @@ public sealed class WorkspaceController : IDisposable
 
         var win = new StickyNoteWindow(this, doc, startPinned: startPinned);
 
+        var inherited = sourceLayout ?? previousDrawerLayout;
         if (Config.WindowLayouts.TryGetValue(doc.Id, out var savedLayout))
-            win.ApplySavedLayout(savedLayout);
+        {
+            var effectiveLayout = new NoteWindowLayout
+            {
+                Left = savedLayout.Left,
+                Top = savedLayout.Top,
+                Width = savedLayout.Width,
+                Height = savedLayout.Height,
+                IsFolded = savedLayout.IsFolded,
+                GalleryHeight = savedLayout.GalleryHeight,
+                ImageZoom = savedLayout.ImageZoom,
+                IsImagesCollapsed = savedLayout.IsImagesCollapsed
+            };
+
+            if (inherited != null && !startPinned)
+            {
+                // Preserve exact current window size (and position when swapping in drawer)
+                effectiveLayout.Width = inherited.Width;
+                effectiveLayout.Height = inherited.Height;
+                effectiveLayout.IsFolded = false;
+                if (previousDrawerLayout != null && previousDrawerLayout.Left.HasValue && previousDrawerLayout.Top.HasValue)
+                {
+                    effectiveLayout.Left = previousDrawerLayout.Left;
+                    effectiveLayout.Top = previousDrawerLayout.Top;
+                }
+            }
+
+            win.ApplySavedLayout(effectiveLayout);
+            if (!effectiveLayout.Left.HasValue || !effectiveLayout.Top.HasValue)
+                PositionNewNoteWindow(win);
+        }
+        else if (inherited != null && !startPinned)
+        {
+            var freshLayout = new NoteWindowLayout
+            {
+                Left = previousDrawerLayout?.Left,
+                Top = previousDrawerLayout?.Top,
+                Width = inherited.Width,
+                Height = inherited.Height,
+                IsFolded = false
+            };
+            win.ApplySavedLayout(freshLayout);
+            if (!freshLayout.Left.HasValue || !freshLayout.Top.HasValue)
+                PositionNewNoteWindow(win);
+        }
         else
+        {
             PositionNewNoteWindow(win);
+        }
 
         _openWindows[doc.Id] = win;
         if (!win.IsPinned)
@@ -311,10 +361,11 @@ public sealed class WorkspaceController : IDisposable
 
     #region Reminders (Zero-Polling Scheduler + Sleep/Wake Catch-up + Non-Focus-Stealing Toast)
 
-    public void SetNoteReminder(NoteDocument doc, DateTimeOffset? remindAt, string? repeatWire)
+    public void SetNoteReminder(NoteDocument doc, DateTimeOffset? remindAt, string? repeatWire, string? remindNote = null)
     {
         doc.RemindAt = remindAt;
         doc.RemindRepeat = remindAt.HasValue ? repeatWire : null;
+        doc.RemindNote = remindAt.HasValue && !string.IsNullOrWhiteSpace(remindNote) ? remindNote.Trim() : null;
         _reminderScheduler.ClearFiredState(doc.Id);
         CloseReminderToast(doc.Id);
 

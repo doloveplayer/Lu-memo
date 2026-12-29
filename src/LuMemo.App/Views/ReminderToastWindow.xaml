@@ -99,8 +99,8 @@
                                 Cursor="Hand"
                                 Focusable="False"
                                 ToolTip="推迟 1 小时" />
-                        <Button Content="明天"
-                                Click="SnoozeTomorrow_Click"
+                        <Button Content="24小时"
+                                Click="Snooze24h_Click"
                                 Background="{DynamicResource BgSubtle}"
                                 Foreground="{DynamicResource TextBody}"
                                 BorderBrush="{DynamicResource BorderDefault}"
@@ -110,7 +110,7 @@
                                 FontSize="11"
                                 Cursor="Hand"
                                 Focusable="False"
-                                ToolTip="推迟至明天 09:00" />
+                                ToolTip="推迟 24 小时" />
                         <Button x:Name="DoneButton"
                                 Content="完成"
                                 Click="DoneButton_Click"

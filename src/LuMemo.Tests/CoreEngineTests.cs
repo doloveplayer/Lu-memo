@@ -272,18 +272,25 @@ extra_nested:
         Assert.NotNull(wait);
         Assert.True(wait!.Value > TimeSpan.FromDays(2));
 
-        // Snooze 15m re-arms and preserves repeat rule
+        // Snooze 15m & 24h re-arm and preserve repeat rule + custom reminder note
+        doc.RemindNote = "确认压测结果并汇总";
         var snoozed = scheduler.Snooze(doc, SnoozePreset.Minutes15, fridayNoon);
         Assert.Equal(fridayNoon.AddMinutes(15), snoozed);
         Assert.Equal("weekdays", doc.RemindRepeat);
+        Assert.Equal("确认压测结果并汇总", doc.RemindNote);
         Assert.Single(scheduler.EvaluateDueReminders([doc], snoozed));
 
-        // FrontMatterCodec lossless round-trip for remind_repeat
+        var snoozed24h = scheduler.Snooze(doc, SnoozePreset.Hours24, fridayNoon);
+        Assert.Equal(fridayNoon.AddHours(24), snoozed24h);
+
+        // FrontMatterCodec lossless round-trip for remind_repeat & remind_note
         var serialized = FrontMatterCodec.Serialize(doc);
         Assert.Contains("remind_repeat: weekdays", serialized);
+        Assert.Contains("remind_note: \"确认压测结果并汇总\"", serialized);
         var reparsed = FrontMatterCodec.Parse(serialized, Path.Combine(_tempDir, "standup.md"));
         Assert.Equal("weekdays", reparsed.RemindRepeat);
-        Assert.Equal(snoozed, reparsed.RemindAt);
+        Assert.Equal("确认压测结果并汇总", reparsed.RemindNote);
+        Assert.Equal(snoozed24h, reparsed.RemindAt);
     }
 
     [Fact]
