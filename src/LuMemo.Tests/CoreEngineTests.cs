@@ -437,6 +437,36 @@ extra_nested:
         Assert.Equal(30, buf[2]);
     }
 
+    [Fact]
+    public void StructuredBodyCodec_RoundTripsTrailingProseAfterTodosAndTable()
+    {
+        const string md = """
+顶部说明文字。
+
+- [x] 已完成待办 (2026-12-29)
+- [ ] 待办二
+
+待办下方续写的新文字，附带 [图2](../assets/b2.png)。
+
+---
+![图2](../assets/b2.png)
+""";
+
+        var parsed = StructuredBodyCodec.Parse(md);
+        Assert.Equal("顶部说明文字。", parsed.ProseMarkdown);
+        Assert.Equal(2, parsed.Todos.Count);
+        Assert.Contains("待办下方续写的新文字", parsed.TrailingProseMarkdown);
+        // Figure gap renumbering applies to trailing prose too (图2 -> 图1)
+        Assert.Contains("[图1](../assets/b2.png)", parsed.TrailingProseMarkdown);
+
+        var serialized = StructuredBodyCodec.Serialize(parsed);
+        var reparsed = StructuredBodyCodec.Parse(serialized);
+        Assert.Equal("顶部说明文字。", reparsed.ProseMarkdown);
+        Assert.Equal(2, reparsed.Todos.Count);
+        Assert.Contains("待办下方续写的新文字", reparsed.TrailingProseMarkdown);
+        Assert.Single(reparsed.Images);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }

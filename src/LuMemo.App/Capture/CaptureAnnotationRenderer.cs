@@ -58,10 +58,12 @@ public static class CaptureAnnotationRenderer
         double px = -uy;
         double py = ux;
 
-        double headLen = Math.Clamp(thickness * 4.8, 12, Math.Min(30, len * 0.62));
+        double maxHeadLen = Math.Min(30, len * 0.62);
+        double minHeadLen = Math.Min(12, maxHeadLen);
+        double headLen = Math.Clamp(thickness * 4.8, minHeadLen, maxHeadLen);
         double headHalfW = headLen * 0.46;
-        double neckHalfW = Math.Max(1.6, thickness * 0.62);
-        double tailHalfW = Math.Max(0.8, thickness * 0.24);
+        double neckHalfW = Math.Clamp(thickness * 0.62, 1.2, headHalfW * 0.75);
+        double tailHalfW = Math.Clamp(thickness * 0.24, 0.6, neckHalfW * 0.8);
 
         Point neck = new(end.X - ux * headLen, end.Y - uy * headLen);
 
@@ -94,10 +96,10 @@ public static class CaptureAnnotationRenderer
         double dpiScaleY,
         int blockSizePx)
     {
-        int x = Math.Clamp((int)Math.Floor(boundsDip.X * dpiScaleX), 0, desktopSnapshot.PixelWidth - 1);
-        int y = Math.Clamp((int)Math.Floor(boundsDip.Y * dpiScaleY), 0, desktopSnapshot.PixelHeight - 1);
-        int w = Math.Clamp((int)Math.Ceiling(boundsDip.Width * dpiScaleX), 1, desktopSnapshot.PixelWidth - x);
-        int h = Math.Clamp((int)Math.Ceiling(boundsDip.Height * dpiScaleY), 1, desktopSnapshot.PixelHeight - y);
+        int x = Math.Clamp((int)Math.Floor(boundsDip.X * dpiScaleX), 0, Math.Max(0, desktopSnapshot.PixelWidth - 1));
+        int y = Math.Clamp((int)Math.Floor(boundsDip.Y * dpiScaleY), 0, Math.Max(0, desktopSnapshot.PixelHeight - 1));
+        int w = Math.Clamp((int)Math.Ceiling(boundsDip.Width * dpiScaleX), 1, Math.Max(1, desktopSnapshot.PixelWidth - x));
+        int h = Math.Clamp((int)Math.Ceiling(boundsDip.Height * dpiScaleY), 1, Math.Max(1, desktopSnapshot.PixelHeight - y));
 
         if (w <= 0 || h <= 0)
             return (null, Rect.Empty);
@@ -122,10 +124,10 @@ public static class CaptureAnnotationRenderer
         double dpiScaleY,
         IReadOnlyList<CaptureAnnotation> annotations)
     {
-        int cropX = Math.Clamp((int)Math.Round(selectionDip.X * dpiScaleX), 0, desktopSnapshot.PixelWidth - 1);
-        int cropY = Math.Clamp((int)Math.Round(selectionDip.Y * dpiScaleY), 0, desktopSnapshot.PixelHeight - 1);
-        int cropW = Math.Clamp((int)Math.Round(selectionDip.Width * dpiScaleX), 1, desktopSnapshot.PixelWidth - cropX);
-        int cropH = Math.Clamp((int)Math.Round(selectionDip.Height * dpiScaleY), 1, desktopSnapshot.PixelHeight - cropY);
+        int cropX = Math.Clamp((int)Math.Round(selectionDip.X * dpiScaleX), 0, Math.Max(0, desktopSnapshot.PixelWidth - 1));
+        int cropY = Math.Clamp((int)Math.Round(selectionDip.Y * dpiScaleY), 0, Math.Max(0, desktopSnapshot.PixelHeight - 1));
+        int cropW = Math.Clamp((int)Math.Round(selectionDip.Width * dpiScaleX), 1, Math.Max(1, desktopSnapshot.PixelWidth - cropX));
+        int cropH = Math.Clamp((int)Math.Round(selectionDip.Height * dpiScaleY), 1, Math.Max(1, desktopSnapshot.PixelHeight - cropY));
 
         var cropRectPx = new Int32Rect(cropX, cropY, cropW, cropH);
 

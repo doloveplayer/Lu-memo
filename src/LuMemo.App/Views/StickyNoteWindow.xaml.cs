@@ -76,6 +76,9 @@ public partial class StickyNoteWindow : Window
     private string _currentColorHex = "#2563EB";
     private bool _applyingLayout;
     private bool _pendingStartFolded;
+    private RichTextBox? _activeRichBox;
+
+    private RichTextBox ActiveRichBox => _activeRichBox ?? ProseRichBox;
 
     public StickyNoteWindow(WorkspaceController controller, NoteDocument doc, bool startPinned = false)
     {
@@ -132,6 +135,7 @@ public partial class StickyNoteWindow : Window
         else
         {
             ProseRichBox.Document.Foreground = ThemeManager.GetBrush("TextBody", "#1E293B");
+            TrailingProseRichBox.Document.Foreground = ThemeManager.GetBrush("TextBody", "#1E293B");
             RebuildTodoChecklist();
             RebuildEditableTable();
             UpdateProjectVisual();
@@ -254,9 +258,13 @@ public partial class StickyNoteWindow : Window
             ProseRichBox.Document = RichTextMarkdownConverter.MarkdownToFlowDocument(
                 _structured.ProseMarkdown,
                 OpenRelativeOrAbsoluteTarget);
+            TrailingProseRichBox.Document = RichTextMarkdownConverter.MarkdownToFlowDocument(
+                _structured.TrailingProseMarkdown,
+                OpenRelativeOrAbsoluteTarget);
 
             RebuildTodoChecklist();
             RebuildEditableTable();
+            UpdateTrailingProseVisibility();
             RebuildImageGallery();
 
             ConflictBanner.Visibility = _doc.IsConflictFrozen ? Visibility.Visible : Visibility.Collapsed;
@@ -454,10 +462,12 @@ public partial class StickyNoteWindow : Window
         if (_structured.Todos.Count == 0)
         {
             TodoSectionPanel.Visibility = Visibility.Collapsed;
+            UpdateTrailingProseVisibility();
             return;
         }
 
         TodoSectionPanel.Visibility = Visibility.Visible;
+        UpdateTrailingProseVisibility();
         int doneCount = _structured.Todos.Count(t => t.IsCompleted);
         CollapseDoneButton.Visibility = doneCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         CollapseDoneButton.Content = _collapseCompletedTodos
@@ -576,6 +586,15 @@ public partial class StickyNoteWindow : Window
                 if (e.Key == Key.Enter)
                 {
                     e.Handled = true;
+                    // Pressing Enter on an empty last todo exits the todo list into the trailing text area below!
+                    if (string.IsNullOrWhiteSpace(textBox.Text) && capturedIndex == _structured.Todos.Count - 1)
+                    {
+                        _structured.Todos.RemoveAt(capturedIndex);
+                        RebuildTodoChecklist();
+                        FocusTrailingProseBox();
+                        ScheduleAutoSave();
+                        return;
+                    }
                     _structured.Todos.Insert(capturedIndex + 1, new EditableTodoItem());
                     RebuildTodoChecklist(focusIndex: capturedIndex + 1);
                     ScheduleAutoSave();
@@ -619,10 +638,12 @@ public partial class StickyNoteWindow : Window
         if (_structured.Table == null || _structured.Table.Rows.Count == 0)
         {
             TableSectionPanel.Visibility = Visibility.Collapsed;
+            UpdateTrailingProseVisibility();
             return;
         }
 
         TableSectionPanel.Visibility = Visibility.Visible;
+        UpdateTrailingProseVisibility();
         _structured.Table.NormalizeColumns();
         int rows = _structured.Table.Rows.Count;
         int cols = _structured.Table.ColumnCount;
@@ -960,6 +981,7 @@ public partial class StickyNoteWindow : Window
         try
         {
             RichTextMarkdownConverter.RemoveInlineImageChips(ProseRichBox.Document, relativePath);
+            RichTextMarkdownConverter.RemoveInlineImageChips(TrailingProseRichBox.Document, relativePath);
             _structured.Images.RemoveAll(x => string.Equals(x.RelativePath, relativePath, StringComparison.OrdinalIgnoreCase));
             _perImageWidthOverride.Remove(relativePath);
             if (string.Equals(_expandedImagePath, relativePath, StringComparison.OrdinalIgnoreCase))
@@ -973,6 +995,7 @@ public partial class StickyNoteWindow : Window
                 labelMap[_structured.Images[idx].RelativePath] = newLabel;
             }
             RichTextMarkdownConverter.RelabelInlineImageChips(ProseRichBox.Document, labelMap);
+            RichTextMarkdownConverter.RelabelInlineImageChips(TrailingProseRichBox.Document, labelMap);
         }
         finally
         {
@@ -1116,7 +1139,62 @@ public partial class StickyNoteWindow : Window
         string title = TitleEditBox.Visibility == Visibility.Visible ? TitleEditBox.Text : TitleDisplayBlock.Text;
         _doc.Title = string.IsNullOrWhiteSpace(title) ? "未命名便笺" : title.Trim();
         _structured.ProseMarkdown = RichTextMarkdownConverter.FlowDocumentToMarkdown(ProseRichBox.Document);
+        _structured.TrailingProseMarkdown = RichTextMarkdownConverter.FlowDocumentToMarkdown(TrailingProseRichBox.Document);
         _doc.Body = StructuredBodyCodec.Serialize(_structured, _doc.LineEnding);
+    }
+
+    private void UpdateTrailingProseVisibility()
+    {
+        bool hasStructuredBlocks = _structured.Todos.Count > 0 || (_structured.Table != null && _structured.Table.Rows.Count > 0);
+        string trailingText = RichTextMarkdownConverter.FlowDocumentToMarkdown(TrailingProseRichBox.Document);
+        bool hasTrailingText = !string.IsNullOrWhiteSpace(trailingText);
+
+        TrailingProsePanel.Visibility = (hasStructuredBlocks || hasTrailingText) ? Visibility.Visible : Visibility.Collapsed;
+        UpdateTrailingPlaceholder();
+    }
+
+    private void UpdateTrailingPlaceholder()
+    {
+        if (TrailingProsePanel.Visibility != Visibility.Visible)
+        {
+            TrailingProsePlaceholder.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        string trailingText = RichTextMarkdownConverter.FlowDocumentToMarkdown(TrailingProseRichBox.Document);
+        TrailingProsePlaceholder.Visibility = (string.IsNullOrWhiteSpace(trailingText) && !TrailingProseRichBox.IsKeyboardFocused)
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void FocusTrailingProseBox()
+    {
+        TrailingProsePanel.Visibility = Visibility.Visible;
+        _activeRichBox = TrailingProseRichBox;
+        Dispatcher.BeginInvoke(() =>
+        {
+            TrailingProseRichBox.Focus();
+            TrailingProseRichBox.CaretPosition = TrailingProseRichBox.Document.ContentEnd;
+            UpdateTrailingPlaceholder();
+        }, DispatcherPriority.Input);
+    }
+
+    private void RichBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        if (sender is RichTextBox rtb)
+            _activeRichBox = rtb;
+        UpdateTrailingPlaceholder();
+    }
+
+    private void TrailingProseRichBox_LostFocus(object sender, RoutedEventArgs e) => UpdateTrailingPlaceholder();
+
+    private void VisualScroll_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        // Clicking empty space below todos/table smoothly focuses the trailing text area!
+        if (TrailingProsePanel.Visibility == Visibility.Visible && e.OriginalSource is ScrollViewer or StackPanel or Grid)
+        {
+            FocusTrailingProseBox();
+        }
     }
 
     private void ScheduleAutoSave()
@@ -1257,9 +1335,10 @@ public partial class StickyNoteWindow : Window
 
     private void ApplyFontSize(double size)
     {
+        var box = ActiveRichBox;
         FontSizeLabel.Text = Math.Round(size).ToString("0");
-        ProseRichBox.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, size);
-        ProseRichBox.Focus();
+        box.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, size);
+        box.Focus();
         ScheduleAutoSave();
     }
 
@@ -1283,10 +1362,11 @@ public partial class StickyNoteWindow : Window
             string capturedHex = hex;
             mi.Click += (_, _) =>
             {
+                var box = ActiveRichBox;
                 _currentColorHex = capturedHex;
                 ActiveColorBar.Background = RichTextMarkdownConverter.BrushFromHex(capturedHex);
-                ProseRichBox.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, RichTextMarkdownConverter.BrushFromHex(capturedHex));
-                ProseRichBox.Focus();
+                box.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, RichTextMarkdownConverter.BrushFromHex(capturedHex));
+                box.Focus();
                 ScheduleAutoSave();
             };
             menu.Items.Add(mi);
@@ -1297,32 +1377,37 @@ public partial class StickyNoteWindow : Window
 
     private void BoldButton_Click(object sender, RoutedEventArgs e)
     {
-        EditingCommands.ToggleBold.Execute(null, ProseRichBox);
-        ProseRichBox.Focus();
+        var box = ActiveRichBox;
+        EditingCommands.ToggleBold.Execute(null, box);
+        box.Focus();
         ScheduleAutoSave();
     }
 
     private void ItalicButton_Click(object sender, RoutedEventArgs e)
     {
-        EditingCommands.ToggleItalic.Execute(null, ProseRichBox);
-        ProseRichBox.Focus();
+        var box = ActiveRichBox;
+        EditingCommands.ToggleItalic.Execute(null, box);
+        box.Focus();
         ScheduleAutoSave();
     }
 
     private void StrikeButton_Click(object sender, RoutedEventArgs e)
     {
-        var current = ProseRichBox.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
+        var box = ActiveRichBox;
+        var current = box.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
         bool hasStrike = current is TextDecorationCollection col && col.Contains(TextDecorations.Strikethrough[0]);
-        ProseRichBox.Selection.ApplyPropertyValue(
+        box.Selection.ApplyPropertyValue(
             Inline.TextDecorationsProperty,
             hasStrike ? null : TextDecorations.Strikethrough);
-        ProseRichBox.Focus();
+        box.Focus();
         ScheduleAutoSave();
     }
 
     private void ProseRichBox_SelectionChanged(object sender, RoutedEventArgs e)
     {
-        var sz = ProseRichBox.Selection.GetPropertyValue(TextElement.FontSizeProperty);
+        if (sender is RichTextBox rtb)
+            _activeRichBox = rtb;
+        var sz = ActiveRichBox.Selection.GetPropertyValue(TextElement.FontSizeProperty);
         if (sz is double d)
         {
             _currentFontSize = d;
@@ -1399,7 +1484,11 @@ public partial class StickyNoteWindow : Window
 
     #endregion
 
-    private void ProseRichBox_TextChanged(object sender, TextChangedEventArgs e) => ScheduleAutoSave();
+    private void ProseRichBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        UpdateTrailingPlaceholder();
+        ScheduleAutoSave();
+    }
 
     private void ProseRichBox_PreviewKeyDown(object sender, KeyEventArgs e)
     {
@@ -1426,34 +1515,37 @@ public partial class StickyNoteWindow : Window
 
     private void ProseRichBox_PreviewDragOver(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(ImageChipDragFormat))
+        if (sender is RichTextBox rtb && e.Data.GetDataPresent(ImageChipDragFormat))
         {
+            _activeRichBox = rtb;
             e.Effects = DragDropEffects.Copy;
             e.Handled = true;
-            var pt = e.GetPosition(ProseRichBox);
-            var tp = ProseRichBox.GetPositionFromPoint(pt, snapToText: true);
+            var pt = e.GetPosition(rtb);
+            var tp = rtb.GetPositionFromPoint(pt, snapToText: true);
             if (tp != null)
             {
-                ProseRichBox.CaretPosition = tp;
-                ProseRichBox.Focus();
+                rtb.CaretPosition = tp;
+                rtb.Focus();
             }
         }
     }
 
     private void ProseRichBox_PreviewDrop(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(ImageChipDragFormat) || e.Data.GetData(ImageChipDragFormat) is not string payload)
+        if (sender is not RichTextBox rtb || !e.Data.GetDataPresent(ImageChipDragFormat) || e.Data.GetData(ImageChipDragFormat) is not string payload)
             return;
 
+        _activeRichBox = rtb;
         e.Handled = true;
         int sep = payload.IndexOf('|');
         if (sep <= 0) return;
 
         string label = payload[..sep];
         string relPath = payload[(sep + 1)..];
-        var pt = e.GetPosition(ProseRichBox);
-        var dropPos = ProseRichBox.GetPositionFromPoint(pt, snapToText: true) ?? ProseRichBox.CaretPosition;
+        var pt = e.GetPosition(rtb);
+        var dropPos = rtb.GetPositionFromPoint(pt, snapToText: true) ?? rtb.CaretPosition;
         RichTextMarkdownConverter.InsertChipAt(dropPos, label, relPath, isImageLink: true, OpenRelativeOrAbsoluteTarget);
+        UpdateTrailingPlaceholder();
         ScheduleAutoSave();
     }
 
@@ -1481,11 +1573,12 @@ public partial class StickyNoteWindow : Window
             }
             else
             {
+                var box = ActiveRichBox;
                 string name = Path.GetFileName(path);
                 if (string.IsNullOrEmpty(name)) name = path;
                 var chip = RichTextMarkdownConverter.CreateCompactLinkChip(name, path, isImageLink: false, OpenRelativeOrAbsoluteTarget);
-                var para = ProseRichBox.CaretPosition.Paragraph ?? new Paragraph { Margin = new Thickness(0, 0, 0, 5), LineHeight = 22 };
-                if (para.Parent == null) ProseRichBox.Document.Blocks.Add(para);
+                var para = box.CaretPosition.Paragraph ?? new Paragraph { Margin = new Thickness(0, 0, 0, 5), LineHeight = 22 };
+                if (para.Parent == null) box.Document.Blocks.Add(para);
                 para.Inlines.Add(chip);
                 para.Inlines.Add(new Run(" "));
                 ScheduleAutoSave();

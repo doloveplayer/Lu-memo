@@ -1063,10 +1063,10 @@ public partial class ScreenCaptureOverlay : Window
     private double GetCanvasHeight() => ActualHeight > 0 ? ActualHeight : Height;
 
     private Point ClampToCanvas(Point p) =>
-        new(Math.Clamp(p.X, 0, GetCanvasWidth()), Math.Clamp(p.Y, 0, GetCanvasHeight()));
+        new(Math.Clamp(p.X, 0, Math.Max(0, GetCanvasWidth())), Math.Clamp(p.Y, 0, Math.Max(0, GetCanvasHeight())));
 
     private static Point ClampToRect(Point p, Rect r) =>
-        new(Math.Clamp(p.X, r.Left, r.Right), Math.Clamp(p.Y, r.Top, r.Bottom));
+        new(Math.Clamp(p.X, r.Left, Math.Max(r.Left, r.Right)), Math.Clamp(p.Y, r.Top, Math.Max(r.Top, r.Bottom)));
 
     private static void SetRect(Rectangle r, double left, double top, double width, double height)
     {

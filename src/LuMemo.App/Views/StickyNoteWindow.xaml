@@ -371,12 +371,14 @@
                             <RowDefinition x:Name="GallerySectionRow" Height="0" />
                         </Grid.RowDefinitions>
 
-                        <!-- Top: Rich Text + Circular Todos + Customizable Table -->
+                        <!-- Top: Rich Text + Circular Todos + Customizable Table + Trailing Rich Text -->
                         <ScrollViewer x:Name="VisualScroll"
                                       Grid.Row="0"
+                                      Background="Transparent"
                                       VerticalScrollBarVisibility="Auto"
                                       HorizontalScrollBarVisibility="Disabled"
-                                      Padding="15,10,15,8">
+                                      Padding="15,10,15,8"
+                                      MouseLeftButtonDown="VisualScroll_MouseLeftButtonDown">
                             <StackPanel>
                                 <!-- 1. Pure Rich Text Body (accepts dragged gallery images to insert compact 图N pills) -->
                                 <RichTextBox x:Name="ProseRichBox"
@@ -386,11 +388,12 @@
                                              FontSize="13.5"
                                              Foreground="{DynamicResource TextBody}"
                                              CaretBrush="{DynamicResource TextPrimary}"
-                                             MinHeight="64"
+                                             MinHeight="48"
                                              AcceptsReturn="True"
                                              AcceptsTab="True"
                                              AllowDrop="True"
                                              VerticalScrollBarVisibility="Disabled"
+                                             GotFocus="RichBox_GotFocus"
                                              PreviewKeyDown="ProseRichBox_PreviewKeyDown"
                                              PreviewDragOver="ProseRichBox_PreviewDragOver"
                                              PreviewDrop="ProseRichBox_PreviewDrop"
@@ -433,6 +436,36 @@
                                         <Button Content="删除表格" Click="TableDelete_Click" Background="Transparent" BorderThickness="0" Foreground="#DC2626" FontSize="11" Cursor="Hand" />
                                     </StackPanel>
                                 </StackPanel>
+
+                                <!-- 4. Trailing Rich Text Body (write freely below todos & table!) -->
+                                <Grid x:Name="TrailingProsePanel" Visibility="Collapsed" Margin="0,8,0,4">
+                                    <TextBlock x:Name="TrailingProsePlaceholder"
+                                               Text="点击此处在待办/表格下方继续输入文字..."
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource TextSubtle}"
+                                               Opacity="0.65"
+                                               Margin="4,2,0,0"
+                                               IsHitTestVisible="False" />
+                                    <RichTextBox x:Name="TrailingProseRichBox"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 FontFamily="Microsoft YaHei UI, Segoe UI"
+                                                 FontSize="13.5"
+                                                 Foreground="{DynamicResource TextBody}"
+                                                 CaretBrush="{DynamicResource TextPrimary}"
+                                                 MinHeight="56"
+                                                 AcceptsReturn="True"
+                                                 AcceptsTab="True"
+                                                 AllowDrop="True"
+                                                 VerticalScrollBarVisibility="Disabled"
+                                                 GotFocus="RichBox_GotFocus"
+                                                 LostFocus="TrailingProseRichBox_LostFocus"
+                                                 PreviewKeyDown="ProseRichBox_PreviewKeyDown"
+                                                 PreviewDragOver="ProseRichBox_PreviewDragOver"
+                                                 PreviewDrop="ProseRichBox_PreviewDrop"
+                                                 TextChanged="ProseRichBox_TextChanged"
+                                                 SelectionChanged="ProseRichBox_SelectionChanged" />
+                                </Grid>
                             </StackPanel>
                         </ScrollViewer>
 

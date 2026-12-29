@@ -55,6 +55,7 @@ public sealed class StructuredNoteBody
     public string ProseMarkdown { get; set; } = "";
     public List<EditableTodoItem> Todos { get; set; } = [];
     public EditableTable? Table { get; set; }
+    public string TrailingProseMarkdown { get; set; } = "";
     public List<GalleryImageItem> Images { get; set; } = [];
 }
 
@@ -94,7 +95,9 @@ public static partial class StructuredBodyCodec
             return result;
 
         var lines = rawBody.Replace("\r\n", "\n").Split('\n');
-        var proseLines = new List<string>();
+        var leadingProseLines = new List<string>();
+        var trailingProseLines = new List<string>();
+        bool seenStructuredBlock = false;
         var seenImages = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         void RegisterImage(string path, string? preferredLabel)
@@ -129,6 +132,7 @@ public static partial class StructuredBodyCodec
             var todoMatch = TodoRegex().Match(line);
             if (todoMatch.Success)
             {
+                seenStructuredBlock = true;
                 bool completed = !string.Equals(todoMatch.Groups["mark"].Value, " ", StringComparison.Ordinal);
                 string rest = todoMatch.Groups["rest"].Value;
                 string? date = null;
@@ -152,6 +156,7 @@ public static partial class StructuredBodyCodec
             // 3. Markdown GFM pipe table (first table becomes the structured editable table)
             if (result.Table == null && PipeRowRegex().IsMatch(line) && i + 1 < lines.Length && PipeSeparatorRegex().IsMatch(lines[i + 1]))
             {
+                seenStructuredBlock = true;
                 var table = new EditableTable();
                 table.Rows.Add(SplitPipeCells(line));
                 i += 2; // Skip header + separator row
@@ -172,6 +177,8 @@ public static partial class StructuredBodyCodec
                 continue;
             }
 
+            var targetProse = seenStructuredBlock ? trailingProseLines : leadingProseLines;
+
             // 5. Inline image syntax inside prose -> convert to compact inline link [图N](path) & register in gallery
             if (InlineImageRegex().IsMatch(line))
             {
@@ -183,7 +190,7 @@ public static partial class StructuredBodyCodec
                     var existing = result.Images.First(img => img.RelativePath.Equals(path, StringComparison.OrdinalIgnoreCase));
                     return $"[{existing.Label}]({path})";
                 });
-                proseLines.Add(rewritten);
+                targetProse.Add(rewritten);
                 i++;
                 continue;
             }
@@ -194,19 +201,26 @@ public static partial class StructuredBodyCodec
                 RegisterImage(lm.Groups["path"].Value, lm.Groups["label"].Value);
             }
 
-            proseLines.Add(line);
+            targetProse.Add(line);
             i++;
         }
 
-        // Trim leading/trailing empty lines from prose
-        while (proseLines.Count > 0 && string.IsNullOrWhiteSpace(proseLines[0]))
-            proseLines.RemoveAt(0);
-        while (proseLines.Count > 0 && string.IsNullOrWhiteSpace(proseLines[^1]))
-            proseLines.RemoveAt(proseLines.Count - 1);
+        // Trim leading/trailing empty lines from both prose blocks
+        TrimBlankEdges(leadingProseLines);
+        TrimBlankEdges(trailingProseLines);
 
-        result.ProseMarkdown = string.Join("\n", proseLines);
+        result.ProseMarkdown = string.Join("\n", leadingProseLines);
+        result.TrailingProseMarkdown = string.Join("\n", trailingProseLines);
         NormalizeDefaultFigureNumbers(result);
         return result;
+    }
+
+    private static void TrimBlankEdges(List<string> lines)
+    {
+        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[0]))
+            lines.RemoveAt(0);
+        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
+            lines.RemoveAt(lines.Count - 1);
     }
 
     /// <summary>
@@ -235,14 +249,26 @@ public static partial class StructuredBodyCodec
             labelMap[body.Images[i].RelativePath] = expected;
         }
 
-        if (!changed || string.IsNullOrEmpty(body.ProseMarkdown))
+        if (!changed)
             return;
 
-        body.ProseMarkdown = AnyInlineLinkRegex().Replace(body.ProseMarkdown, m =>
+        if (!string.IsNullOrEmpty(body.ProseMarkdown))
         {
-            string path = m.Groups["path"].Value.Trim();
-            return labelMap.TryGetValue(path, out var newLabel) ? $"[{newLabel}]({path})" : m.Value;
-        });
+            body.ProseMarkdown = AnyInlineLinkRegex().Replace(body.ProseMarkdown, m =>
+            {
+                string path = m.Groups["path"].Value.Trim();
+                return labelMap.TryGetValue(path, out var newLabel) ? $"[{newLabel}]({path})" : m.Value;
+            });
+        }
+
+        if (!string.IsNullOrEmpty(body.TrailingProseMarkdown))
+        {
+            body.TrailingProseMarkdown = AnyInlineLinkRegex().Replace(body.TrailingProseMarkdown, m =>
+            {
+                string path = m.Groups["path"].Value.Trim();
+                return labelMap.TryGetValue(path, out var newLabel) ? $"[{newLabel}]({path})" : m.Value;
+            });
+        }
     }
 
     public static string Serialize(StructuredNoteBody body, string lineEnding = "\n")
@@ -288,6 +314,11 @@ public static partial class StructuredBodyCodec
 
             sections.Add(sb.ToString().Replace("\r\n", "\n").TrimEnd());
         }
+
+        // 3b. Trailing prose written below todos / table
+        string trailing = (body.TrailingProseMarkdown ?? "").Replace("\r\n", "\n").TrimEnd();
+        if (!string.IsNullOrWhiteSpace(trailing))
+            sections.Add(trailing);
 
         // 4. Clean image gallery separated by standard Markdown divider
         if (body.Images.Count > 0)
