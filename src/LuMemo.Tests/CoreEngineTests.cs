@@ -156,6 +156,46 @@ extra_nested:
         Assert.NotEmpty(Directory.GetFiles(store.Paths.RecoveryDirectory, "orphan-*"));
     }
 
+    [Fact]
+    public void StructuredBodyCodec_RoundTripsRichTextTodosTableAndCleanImageGallery()
+    {
+        const string markdown = """
+今天完成 **核心重构**，参考 [图1](../assets/20261229-a1.png)。
+
+- [x] 核对兼容性 (2026-12-29)
+- [ ] 补跑回归用例
+
+| 事项 | 进度 | 备注 |
+| --- | --- | --- |
+| 接口拆分 | 已完成 | 待审核 |
+| 压测脚本 | 进行中 | 明早出数 |
+
+---
+![图1](../assets/20261229-a1.png)
+![图2](../assets/20261229-b2.png)
+""";
+
+        var parsed = StructuredBodyCodec.Parse(markdown);
+
+        Assert.Contains("**核心重构**", parsed.ProseMarkdown);
+        Assert.DoesNotContain("![图1]", parsed.ProseMarkdown);
+        Assert.Equal(2, parsed.Todos.Count);
+        Assert.True(parsed.Todos[0].IsCompleted);
+        Assert.Equal("2026-12-29", parsed.Todos[0].CompletedDate);
+        Assert.NotNull(parsed.Table);
+        Assert.Equal(3, parsed.Table!.Rows.Count);
+        Assert.Equal("待审核", parsed.Table.Rows[1][2]);
+        Assert.Equal(2, parsed.Images.Count);
+        Assert.Equal("图1", parsed.Images[0].Label);
+        Assert.Equal("图2", parsed.Images[1].Label);
+
+        var serialized = StructuredBodyCodec.Serialize(parsed);
+        var reparsed = StructuredBodyCodec.Parse(serialized);
+        Assert.Equal(parsed.Todos.Count, reparsed.Todos.Count);
+        Assert.Equal(parsed.Table.Rows.Count, reparsed.Table!.Rows.Count);
+        Assert.Equal(parsed.Images.Count, reparsed.Images.Count);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }

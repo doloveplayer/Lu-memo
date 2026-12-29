@@ -5,6 +5,7 @@ using LuMemo.App.Capture;
 using LuMemo.App.Shell;
 using LuMemo.App.Views;
 using LuMemo.App.Win32;
+using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
 using LuMemo.Core.Storage;
 using WpfApplication = System.Windows.Application;
@@ -317,11 +318,16 @@ public sealed class WorkspaceController : IDisposable
 
     private void AppendImageToNote(NoteDocument doc, string relativeAssetPath)
     {
-        string mdImg = $"![screenshot]({relativeAssetPath})";
-        string eol = string.IsNullOrEmpty(doc.LineEnding) ? "\n" : doc.LineEnding;
-        doc.Body = string.IsNullOrWhiteSpace(doc.Body)
-            ? mdImg
-            : $"{doc.Body.TrimEnd()}{eol}{mdImg}";
+        var structured = StructuredBodyCodec.Parse(doc.Body);
+        string label = $"图{structured.Images.Count + 1}";
+        structured.Images.Add(new GalleryImageItem { Label = label, RelativePath = relativeAssetPath });
+
+        string linkToken = $"[{label}]({relativeAssetPath})";
+        structured.ProseMarkdown = string.IsNullOrWhiteSpace(structured.ProseMarkdown)
+            ? linkToken
+            : $"{structured.ProseMarkdown.TrimEnd()} {linkToken}";
+
+        doc.Body = StructuredBodyCodec.Serialize(structured, doc.LineEnding);
         SaveNote(doc);
     }
 
@@ -408,46 +414,44 @@ public sealed class WorkspaceController : IDisposable
         if (Directory.EnumerateFiles(_store.Paths.NotesDirectory, "*.md").Any())
             return;
 
-        // Seed 6 clean generic sample notes matching performance test baseline (6 notes)
+        // Seed 6 clean generic sample notes demonstrating Apple-Notes rich text, circular todos, and customizable table
         var n1 = _store.CreateNote("后端接口重构", "engineering", withCheckpointSkeleton: false);
         n1.Status = NoteStatus.WaitingReview;
-        n1.Assignee = "reviewer-a";
         n1.NextAction = "确认字段兼容性后合并分支并运行回归测试";
         n1.BlockedBy = "等待接口变更评审意见";
         n1.RemindAt = DateTimeOffset.Now.AddDays(1).Date.AddHours(10);
-        n1.Body = "## 当前进度\n已完成路由拆分、错误码统一及核心单元测试，构建通过。\n\n## 待办\n- [x] 整理新旧响应字段对照表 (2026-12-29)\n- [ ] 按评审意见微调分页参数\n- [ ] 执行全量回归验证\n";
+        n1.Body = "已完成 **核心路由拆分** 与单元测试，构建全部通过。\n\n- [x] 整理新旧响应字段对照表 (2026-12-29)\n- [ ] 按评审意见微调分页参数\n- [ ] 执行全量回归验证\n\n| 事项 | 进度 | 备注 |\n| --- | --- | --- |\n| 路由拆分 | 已完成 | 构建通过 |\n| 兼容性评审 | 待审核 | 等待接口评审意见 |";
         _store.SaveNote(n1, updateTimestamp: false);
 
         var n2 = _store.CreateNote("模型推理延迟压测", "research", withCheckpointSkeleton: false);
         n2.Status = NoteStatus.WaitingQuota;
         n2.NextAction = "额度恢复后继续执行第 3 组批量基准对比";
         n2.BlockedBy = "计算额度恢复";
-        n2.Body = "## 当前进度\n前两组实验数据已归档。\n\n## 待办\n- [x] 整理基线脚本 (2026-12-28)\n- [ ] 补跑第 3 组吞吐测试\n";
+        n2.Body = "前两组实验数据已归档，恢复后直接补跑第 3 组。\n\n- [x] 整理基线脚本 (2026-12-28)\n- [ ] 补跑第 3 组吞吐测试";
         _store.SaveNote(n2, updateTimestamp: false);
 
         var n3 = _store.CreateNote("系统论文速记", "research", withCheckpointSkeleton: false);
         n3.Status = NoteStatus.InProgress;
         n3.NextAction = "复核第 4 节实验配置并记录对比表";
-        n3.Body = "## 待办\n- [x] 提炼问题定义 (2026-12-29)\n- [ ] 补充与现有方案的差异对比\n";
+        n3.Body = "重点关注低内存数据结构与增量同步策略。\n\n- [x] 提炼问题定义 (2026-12-29)\n- [ ] 补充与现有方案的差异对比";
         _store.SaveNote(n3, updateTimestamp: false);
 
         var n4 = _store.CreateNote("同步回归脚本", "engineering", withCheckpointSkeleton: false);
         n4.Status = NoteStatus.WaitingAgent;
-        n4.Assignee = "local-agent";
         n4.NextAction = "查看外部 Agent 产出的并发测试日志";
         n4.BlockedBy = "等待脚本运行完成";
-        n4.Body = "## 备注\n可直接用任意文本编辑器或 Agent 修改本 Markdown 文件，桌面端 1 秒内自动同步。\n";
+        n4.Body = "可直接用任意文本编辑器或外部 Agent 修改底层文件，桌面端 1 秒内自动同步。\n\n| 检查项 | 状态 | 备注 |\n| --- | --- | --- |\n| 并发冲突阻塞 | 已验证 | 自动备份至 recovery/ |\n| 外部静默更新 | 进行中 | 等待 Agent 输出日志 |";
         _store.SaveNote(n4, updateTimestamp: false);
 
         var n5 = _store.CreateNote("季度里程碑材料", "operations", withCheckpointSkeleton: false);
         n5.Status = NoteStatus.Paused;
         n5.NextAction = "导出实测启动与内存基准数据表";
-        n5.Body = "## 待办\n- [ ] 汇总首轮性能实测报告\n";
+        n5.Body = "- [ ] 汇总首轮性能实测报告";
         _store.SaveNote(n5, updateTimestamp: false);
 
         var n6 = _store.CreateNote("临时排查思路", projectId: null, withCheckpointSkeleton: false);
         n6.Status = NoteStatus.InProgress;
-        n6.Body = "这是一条未绑定项目的自由草稿（顶部断点栏默认折叠，保持极简速记感）。\n\n- [x] 验证草稿区随手创建 (2026-12-29)\n- [ ] 试试点击底部「连续截图」或 Ctrl+V 粘贴截图\n";
+        n6.Body = "随手记一条自由草稿，可直接调整字体大小、颜色、加粗，或点击上方「○ 待办」「⊞ 表格」「📷 截图」。\n\n- [x] 验证草稿区随手创建 (2026-12-29)\n- [ ] 试试双击标题重命名与空白处自由拖动";
         _store.SaveNote(n6, updateTimestamp: false);
     }
 

@@ -1,0 +1,289 @@
+using System.Globalization;
+using System.Text;
+using System.Text.RegularExpressions;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+
+namespace LuMemo.App.Controls;
+
+/// <summary>
+/// Converts cleanly between WPF FlowDocument (native rich text: bold, italic, strikethrough,
+/// font size, color, inline clickable image/file pills) and clean Markdown prose.
+/// Keeps Markdown as Single Source of Truth while hiding raw Markdown syntax from humans.
+/// </summary>
+public static partial class RichTextMarkdownConverter
+{
+    public const double DefaultFontSize = 13.5;
+    public const string DefaultColorHex = "#1E293B";
+
+    public sealed record InlineLinkTag(string Label, string Target, bool IsImageLink);
+
+    [GeneratedRegex(@"^(?<hashes>#{1,3})\s+(?<text>.+)$")]
+    private static partial Regex HeadingRegex();
+
+    [GeneratedRegex(
+        @"(?<spanOpen><span\s+style=""(?<style>[^""]+)"">(?<spanText>.*?)</span>)" +
+        @"|(?<link>\[(?<label>[^\]]+)\]\((?<target>[^)\r\n]+)\))" +
+        @"|(?<bold>\*\*(?<boldText>[^*]+)\*\*)" +
+        @"|(?<strike>~~(?<strikeText>[^~]+)~~)" +
+        @"|(?<italic>(?<!\*)\*(?<italicText>[^*\r\n]+)\*(?!\*))",
+        RegexOptions.Singleline)]
+    private static partial Regex InlineTokenRegex();
+
+    public static FlowDocument MarkdownToFlowDocument(
+        string proseMarkdown,
+        Action<string> onOpenTarget)
+    {
+        var doc = new FlowDocument
+        {
+            FontFamily = new FontFamily("Microsoft YaHei UI, Segoe UI"),
+            FontSize = DefaultFontSize,
+            Foreground = BrushFromHex(DefaultColorHex),
+            PagePadding = new Thickness(0)
+        };
+
+        if (string.IsNullOrEmpty(proseMarkdown))
+        {
+            doc.Blocks.Add(new Paragraph { Margin = new Thickness(0, 0, 0, 5), LineHeight = 22 });
+            return doc;
+        }
+
+        var lines = proseMarkdown.Replace("\r\n", "\n").Split('\n');
+        foreach (var rawLine in lines)
+        {
+            var para = new Paragraph
+            {
+                Margin = new Thickness(0, 0, 0, 5),
+                LineHeight = 22
+            };
+
+            string line = rawLine;
+            var heading = HeadingRegex().Match(line);
+            if (heading.Success)
+            {
+                int level = heading.Groups["hashes"].Value.Length;
+                var run = new Run(heading.Groups["text"].Value.Trim())
+                {
+                    FontWeight = FontWeights.Bold,
+                    FontSize = level == 1 ? 17 : (level == 2 ? 15.5 : 14.5),
+                    Foreground = BrushFromHex("#0F172A")
+                };
+                para.Inlines.Add(run);
+            }
+            else if (!string.IsNullOrEmpty(line))
+            {
+                AppendParsedInlines(para.Inlines, line, onOpenTarget);
+            }
+
+            doc.Blocks.Add(para);
+        }
+
+        return doc;
+    }
+
+    public static string FlowDocumentToMarkdown(FlowDocument doc)
+    {
+        var lines = new List<string>();
+        foreach (var block in doc.Blocks)
+        {
+            if (block is Paragraph para)
+            {
+                var sb = new StringBuilder();
+                foreach (var inline in para.Inlines)
+                    SerializeInline(inline, sb);
+                lines.Add(sb.ToString());
+            }
+        }
+
+        while (lines.Count > 0 && string.IsNullOrWhiteSpace(lines[^1]))
+            lines.RemoveAt(lines.Count - 1);
+
+        return string.Join("\n", lines);
+    }
+
+    public static InlineUIContainer CreateCompactLinkChip(string label, string target, bool isImageLink, Action<string> onOpenTarget)
+    {
+        var border = new Border
+        {
+            Background = BrushFromHex(isImageLink ? "#EFF6FF" : "#F1F5F9"),
+            BorderBrush = BrushFromHex(isImageLink ? "#BFDBFE" : "#CBD5E1"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
+            Padding = new Thickness(6, 1, 6, 1),
+            Margin = new Thickness(2, 0, 2, 0),
+            Cursor = Cursors.Hand,
+            Tag = new InlineLinkTag(label, target, isImageLink),
+            ToolTip = isImageLink ? $"点击用系统照片查看器打开 ({label})" : $"点击打开：{target}",
+            Child = new TextBlock
+            {
+                Text = isImageLink ? $"🖼 {label}" : $"🔗 {label}",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = BrushFromHex("#1D4ED8")
+            }
+        };
+
+        string capturedTarget = target;
+        border.PreviewMouseLeftButtonDown += (_, e) =>
+        {
+            e.Handled = true;
+            onOpenTarget(capturedTarget);
+        };
+
+        return new InlineUIContainer(border)
+        {
+            BaselineAlignment = BaselineAlignment.Center
+        };
+    }
+
+    private static void AppendParsedInlines(InlineCollection targetInlines, string text, Action<string> onOpenTarget)
+    {
+        int pos = 0;
+        foreach (Match m in InlineTokenRegex().Matches(text))
+        {
+            if (m.Index > pos)
+                targetInlines.Add(new Run(text[pos..m.Index]));
+
+            if (m.Groups["spanOpen"].Success)
+            {
+                string style = m.Groups["style"].Value;
+                string inner = m.Groups["spanText"].Value;
+                var run = new Run(inner);
+                ApplySpanStyle(run, style);
+                targetInlines.Add(run);
+            }
+            else if (m.Groups["link"].Success)
+            {
+                string label = m.Groups["label"].Value;
+                string target = m.Groups["target"].Value;
+                bool isAssetImg = target.Contains("../assets/", StringComparison.OrdinalIgnoreCase)
+                                  || target.EndsWith(".png", StringComparison.OrdinalIgnoreCase)
+                                  || target.EndsWith(".jpg", StringComparison.OrdinalIgnoreCase)
+                                  || target.EndsWith(".jpeg", StringComparison.OrdinalIgnoreCase);
+                targetInlines.Add(CreateCompactLinkChip(label, target, isAssetImg, onOpenTarget));
+            }
+            else if (m.Groups["bold"].Success)
+            {
+                targetInlines.Add(new Run(m.Groups["boldText"].Value) { FontWeight = FontWeights.Bold });
+            }
+            else if (m.Groups["strike"].Success)
+            {
+                targetInlines.Add(new Run(m.Groups["strikeText"].Value) { TextDecorations = TextDecorations.Strikethrough });
+            }
+            else if (m.Groups["italic"].Success)
+            {
+                targetInlines.Add(new Run(m.Groups["italicText"].Value) { FontStyle = FontStyles.Italic });
+            }
+
+            pos = m.Index + m.Length;
+        }
+
+        if (pos < text.Length)
+            targetInlines.Add(new Run(text[pos..]));
+    }
+
+    private static void ApplySpanStyle(Run run, string style)
+    {
+        foreach (var part in style.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            int idx = part.IndexOf(':');
+            if (idx <= 0) continue;
+            string prop = part[..idx].Trim().ToLowerInvariant();
+            string val = part[(idx + 1)..].Trim();
+
+            switch (prop)
+            {
+                case "color":
+                    try { run.Foreground = BrushFromHex(val); } catch { }
+                    break;
+                case "font-size":
+                    string num = val.Replace("px", "", StringComparison.OrdinalIgnoreCase).Trim();
+                    if (double.TryParse(num, NumberStyles.Float, CultureInfo.InvariantCulture, out double px) && px is >= 9 and <= 36)
+                        run.FontSize = px;
+                    break;
+                case "font-weight" when val.Equals("bold", StringComparison.OrdinalIgnoreCase):
+                    run.FontWeight = FontWeights.Bold;
+                    break;
+                case "font-style" when val.Equals("italic", StringComparison.OrdinalIgnoreCase):
+                    run.FontStyle = FontStyles.Italic;
+                    break;
+                case "text-decoration" when val.Contains("line-through", StringComparison.OrdinalIgnoreCase):
+                    run.TextDecorations = TextDecorations.Strikethrough;
+                    break;
+            }
+        }
+    }
+
+    private static void SerializeInline(Inline inline, StringBuilder sb)
+    {
+        switch (inline)
+        {
+            case InlineUIContainer container when container.Child is FrameworkElement fe && fe.Tag is InlineLinkTag tag:
+                sb.Append($"[{tag.Label}]({tag.Target})");
+                break;
+
+            case Span span:
+                foreach (var child in span.Inlines)
+                    SerializeInline(child, sb);
+                break;
+
+            case Run run:
+                SerializeRun(run, sb);
+                break;
+
+            case LineBreak:
+                sb.Append('\n');
+                break;
+        }
+    }
+
+    private static void SerializeRun(Run run, StringBuilder sb)
+    {
+        string text = run.Text;
+        if (string.IsNullOrEmpty(text))
+            return;
+
+        bool isBold = run.FontWeight >= FontWeights.SemiBold;
+        bool isItalic = run.FontStyle == FontStyles.Italic;
+        bool isStrike = run.TextDecorations != null && run.TextDecorations.Contains(TextDecorations.Strikethrough[0]);
+
+        string? colorHex = null;
+        if (run.Foreground is SolidColorBrush brush)
+        {
+            var c = brush.Color;
+            string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+            if (!hex.Equals(DefaultColorHex, StringComparison.OrdinalIgnoreCase) &&
+                !hex.Equals("#000000", StringComparison.OrdinalIgnoreCase) &&
+                !hex.Equals("#0F172A", StringComparison.OrdinalIgnoreCase))
+            {
+                colorHex = hex;
+            }
+        }
+
+        double? customSize = Math.Abs(run.FontSize - DefaultFontSize) >= 0.8 ? Math.Round(run.FontSize, 1) : null;
+
+        // If custom color or custom font size is used, wrap cleanly in a standard inline HTML span
+        if (colorHex != null || customSize != null)
+        {
+            var styles = new List<string>();
+            if (colorHex != null) styles.Add($"color:{colorHex}");
+            if (customSize != null) styles.Add($"font-size:{customSize.Value.ToString(CultureInfo.InvariantCulture)}px");
+            if (isBold) styles.Add("font-weight:bold");
+            if (isItalic) styles.Add("font-style:italic");
+            if (isStrike) styles.Add("text-decoration:line-through");
+            sb.Append($"<span style=\"{string.Join(";", styles)}\">{text}</span>");
+            return;
+        }
+
+        if (isStrike) text = $"~~{text}~~";
+        if (isItalic) text = $"*{text}*";
+        if (isBold) text = $"**{text}**";
+        sb.Append(text);
+    }
+
+    public static SolidColorBrush BrushFromHex(string hex) =>
+        new((Color)ColorConverter.ConvertFromString(hex));
+}

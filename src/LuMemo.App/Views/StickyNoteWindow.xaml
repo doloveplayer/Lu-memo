@@ -6,9 +6,9 @@
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="False"
-        Width="472"
+        Width="476"
         Height="560"
-        MinWidth="310"
+        MinWidth="320"
         MinHeight="56"
         ResizeMode="CanResizeWithGrip"
         AllowDrop="True"
@@ -19,377 +19,371 @@
             Background="#160F172A"
             CornerRadius="14"
             Padding="2,2,3,4">
-    <Border Background="#FFFFFF"
-            BorderBrush="#CBD5E1"
-            BorderThickness="1"
-            CornerRadius="12">
+        <Border Background="#FFFFFF"
+                BorderBrush="#CBD5E1"
+                BorderThickness="1"
+                CornerRadius="12">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="Auto" />
+                    <RowDefinition Height="*" />
+                    <RowDefinition Height="Auto" />
+                </Grid.RowDefinitions>
 
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+                <!-- Row 0: Spacious Draggable Title Bar (compact title + wide drag area + status pill + project pill) -->
+                <Border Grid.Row="0"
+                        Background="#FFFFFF"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="0,0,0,1"
+                        CornerRadius="12,12,0,0"
+                        Padding="10,7,8,7"
+                        MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-            <!-- Row 0: Title Bar (serves as both expanded header and ultra-slim single-line folded bar) -->
-            <Border Grid.Row="0"
-                    Background="#FFFFFF"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="0,0,0,1"
-                    CornerRadius="12,12,0,0"
-                    Padding="10,7,8,7"
-                    MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                <Grid>
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
-
-                    <!-- Status Dot (always visible even in single-line folded mode) -->
-                    <Ellipse x:Name="TitleStatusDot"
-                             Grid.Column="0"
-                             Width="9" Height="9"
-                             Margin="2,0,8,0"
-                             Fill="#2563EB"
-                             VerticalAlignment="Center" />
-
-                    <!-- Title + Group Switcher -->
-                    <DockPanel Grid.Column="1" VerticalAlignment="Center">
-                        <Button x:Name="GroupSwitchButton"
-                                DockPanel.Dock="Right"
-                                Content="▾"
-                                Width="22" Height="22"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="#64748B"
-                                Cursor="Hand"
-                                ToolTip="切换同组其他便笺"
-                                Click="GroupSwitchButton_Click" />
-                        <TextBox x:Name="TitleTextBox"
-                                 FontSize="13.5"
-                                 FontWeight="Bold"
-                                 Foreground="#0F172A"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 VerticalContentAlignment="Center"
-                                 TextChanged="EditorField_Changed" />
-                    </DockPanel>
-
-                    <!-- Project Selector Chip (Draft or Project) -->
-                    <ComboBox x:Name="ProjectComboBox"
-                              Grid.Column="2"
-                              Margin="6,0,6,0"
-                              Height="24"
-                              MinWidth="64"
-                              FontSize="11.5"
-                              Foreground="#1D4ED8"
-                              Background="#EFF6FF"
-                              BorderBrush="#DBEAFE"
-                              VerticalContentAlignment="Center"
-                              SelectionChanged="ProjectComboBox_SelectionChanged" />
-
-                    <!-- Window Controls: Fold, Pin, Close-to-dock -->
-                    <StackPanel Grid.Column="3" Orientation="Horizontal" VerticalAlignment="Center">
-                        <Button x:Name="FoldButton"
-                                Content="—"
-                                Width="26" Height="24"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="#64748B"
-                                FontSize="12"
-                                Cursor="Hand"
-                                ToolTip="折叠为极简单行标题栏"
-                                Click="FoldButton_Click" />
-                        <Button x:Name="PinButton"
-                                Content="📌"
-                                Width="26" Height="24"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="#64748B"
-                                FontSize="12"
-                                Cursor="Hand"
-                                ToolTip="钉住到桌面（抽屉+图钉模式）"
-                                Click="PinButton_Click" />
-                        <Button x:Name="CloseButton"
-                                Content="×"
-                                Width="26" Height="24"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="#64748B"
-                                FontSize="15"
-                                Cursor="Hand"
-                                ToolTip="关闭回收纳条"
-                                Click="CloseButton_Click" />
-                    </StackPanel>
-                </Grid>
-            </Border>
-
-            <!-- Row 1: Conflict Freeze Banner (shown only on concurrent collision) -->
-            <Border x:Name="ConflictBanner"
-                    Grid.Row="1"
-                    Visibility="Collapsed"
-                    Background="#FFFBEB"
-                    BorderBrush="#FCD34D"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,9">
-                <StackPanel>
-                    <DockPanel Margin="0,0,0,6">
-                        <Border DockPanel.Dock="Right" Background="#FEE2E2" BorderBrush="#FCA5A5" BorderThickness="1" CornerRadius="9" Padding="7,1">
-                            <TextBlock Text="已阻塞覆盖" Foreground="#991B1B" FontSize="10.5" FontWeight="Bold" />
-                        </Border>
-                        <TextBlock Text="⚠️ 检测到外部已修改此便笺，已暂停自动保存"
-                                   Foreground="#92400E"
-                                   FontWeight="Bold"
-                                   FontSize="12"
-                                   TextWrapping="Wrap" />
-                    </DockPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="保留我的版本"
-                                Click="ConflictKeepLocal_Click"
-                                Background="#D97706"
-                                Foreground="White"
-                                BorderThickness="0"
-                                Padding="9,4"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Margin="0,0,6,0"
-                                Cursor="Hand" />
-                        <Button Content="采用外部版本"
-                                Click="ConflictUseExternal_Click"
-                                Background="White"
-                                Foreground="#78350F"
-                                BorderBrush="#FCD34D"
+                        <!-- Clickable Compact Status Pill (replaces bulky checkpoint header) -->
+                        <Button x:Name="StatusPillButton"
+                                Grid.Column="0"
+                                Margin="0,0,8,0"
+                                Padding="7,2"
                                 BorderThickness="1"
-                                Padding="9,4"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Margin="0,0,6,0"
-                                Cursor="Hand" />
-                        <Button Content="查看外部全文"
-                                Click="ConflictViewDiff_Click"
-                                Background="White"
-                                Foreground="#78350F"
-                                BorderBrush="#FCD34D"
-                                BorderThickness="1"
-                                Padding="9,4"
-                                FontSize="11.5"
-                                Cursor="Hand" />
-                    </StackPanel>
-                    <TextBlock Text="无论怎么选，未选中的版本都会自动备份至 recovery/ 目录。"
-                               Foreground="#A16207"
-                               FontSize="10.5"
-                               Margin="0,5,0,0" />
-                </StackPanel>
-            </Border>
-
-            <!-- Row 2: Collapsible Structured Checkpoint Header -->
-            <Border x:Name="CheckpointContainer"
-                    Grid.Row="2"
-                    Background="#F1F5FB"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,8">
-                <StackPanel>
-                    <DockPanel>
-                        <Button x:Name="ToggleCheckpointButton"
-                                DockPanel.Dock="Right"
-                                Content="▴ 收起"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="#64748B"
                                 FontSize="11"
+                                FontWeight="SemiBold"
                                 Cursor="Hand"
-                                Click="ToggleCheckpointButton_Click" />
+                                VerticalAlignment="Center"
+                                ToolTip="点击切换任务状态"
+                                Click="StatusPillButton_Click">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="9" />
+                                </Style>
+                            </Button.Resources>
+                        </Button>
 
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <Button x:Name="StatusPillButton"
-                                    Padding="9,3"
-                                    Margin="0,0,8,0"
-                                    BorderThickness="1"
-                                    FontSize="11.5"
-                                    FontWeight="SemiBold"
-                                    Cursor="Hand"
-                                    Click="StatusPillButton_Click" />
-                            <TextBlock x:Name="RemindSummaryText"
+                        <!-- Compact Title (double-click or click ✎ to rename; leaves middle wide open for dragging!) -->
+                        <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock x:Name="TitleDisplayBlock"
+                                       FontSize="13.5"
+                                       FontWeight="Bold"
+                                       Foreground="#0F172A"
+                                       MaxWidth="168"
+                                       TextTrimming="CharacterEllipsis"
                                        VerticalAlignment="Center"
-                                       FontSize="11.5"
-                                       Foreground="#475569" />
+                                       Cursor="SizeAll"
+                                       ToolTip="拖动移动窗口 · 双击标题重命名"
+                                       MouseLeftButtonDown="TitleDisplayBlock_MouseLeftButtonDown" />
+
+                            <TextBox x:Name="TitleEditBox"
+                                     Visibility="Collapsed"
+                                     FontSize="13.5"
+                                     FontWeight="Bold"
+                                     Foreground="#0F172A"
+                                     Background="#F8FAFC"
+                                     BorderBrush="#93C5FD"
+                                     BorderThickness="1"
+                                     Padding="4,1"
+                                     MinWidth="84"
+                                     MaxWidth="180"
+                                     VerticalContentAlignment="Center"
+                                     KeyDown="TitleEditBox_KeyDown"
+                                     LostFocus="TitleEditBox_LostFocus" />
+
+                            <Button x:Name="RenameTitleButton"
+                                    Content="✎"
+                                    Width="20" Height="20"
+                                    Margin="3,0,0,0"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="#94A3B8"
+                                    FontSize="11"
+                                    Cursor="Hand"
+                                    ToolTip="重命名便笺"
+                                    Click="RenameTitleButton_Click" />
+
+                            <Button x:Name="GroupSwitchButton"
+                                    Content="▾"
+                                    Width="18" Height="20"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="#94A3B8"
+                                    FontSize="11"
+                                    Cursor="Hand"
+                                    ToolTip="切换同组其他便笺"
+                                    Click="GroupSwitchButton_Click" />
+                        </StackPanel>
+
+                        <!-- Column 2: Wide Transparent Free-Drag Zone -->
+                        <Border Grid.Column="2"
+                                Background="Transparent"
+                                Cursor="SizeAll"
+                                ToolTip="按住空白处自由拖动便笺 · 双击折叠单行" />
+
+                        <!-- Column 3: Slim Flat Project Selector Pill -->
+                        <Button x:Name="ProjectPillButton"
+                                Grid.Column="3"
+                                Margin="6,0,6,0"
+                                Padding="8,2"
+                                Background="#F8FAFC"
+                                Foreground="#475569"
+                                BorderBrush="#E2E8F0"
+                                BorderThickness="1"
+                                FontSize="11"
+                                FontWeight="SemiBold"
+                                Cursor="Hand"
+                                VerticalAlignment="Center"
+                                ToolTip="点击切换所属项目或草稿区"
+                                Click="ProjectPillButton_Click">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="6" />
+                                </Style>
+                            </Button.Resources>
+                        </Button>
+
+                        <!-- Column 4: Window Controls -->
+                        <StackPanel Grid.Column="4" Orientation="Horizontal" VerticalAlignment="Center">
+                            <Button x:Name="FoldButton"
+                                    Content="—"
+                                    Width="24" Height="24"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="#64748B"
+                                    FontSize="12"
+                                    Cursor="Hand"
+                                    ToolTip="折叠为极简单行标题栏"
+                                    Click="FoldButton_Click" />
+                            <Button x:Name="PinButton"
+                                    Content="📌"
+                                    Width="24" Height="24"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="#64748B"
+                                    FontSize="12"
+                                    Cursor="Hand"
+                                    ToolTip="钉住到桌面（抽屉+图钉模式）"
+                                    Click="PinButton_Click" />
+                            <Button x:Name="CloseButton"
+                                    Content="×"
+                                    Width="24" Height="24"
+                                    Background="Transparent"
+                                    BorderThickness="0"
+                                    Foreground="#64748B"
+                                    FontSize="15"
+                                    Cursor="Hand"
+                                    ToolTip="关闭回收纳条"
+                                    Click="CloseButton_Click" />
+                        </StackPanel>
+                    </Grid>
+                </Border>
+
+                <!-- Row 1: Conflict Freeze Banner (shown only on concurrent external collision) -->
+                <Border x:Name="ConflictBanner"
+                        Grid.Row="1"
+                        Visibility="Collapsed"
+                        Background="#FFFBEB"
+                        BorderBrush="#FCD34D"
+                        BorderThickness="0,0,0,1"
+                        Padding="12,9">
+                    <StackPanel>
+                        <DockPanel Margin="0,0,0,6">
+                            <Border DockPanel.Dock="Right" Background="#FEE2E2" BorderBrush="#FCA5A5" BorderThickness="1" CornerRadius="9" Padding="7,1">
+                                <TextBlock Text="已阻塞覆盖" Foreground="#991B1B" FontSize="10.5" FontWeight="Bold" />
+                            </Border>
+                            <TextBlock Text="⚠️ 检测到外部已修改此便笺，已暂停自动保存"
+                                       Foreground="#92400E"
+                                       FontWeight="Bold"
+                                       FontSize="12"
+                                       TextWrapping="Wrap" />
+                        </DockPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="保留我的版本" Click="ConflictKeepLocal_Click" Background="#D97706" Foreground="White" BorderThickness="0" Padding="9,4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand" />
+                            <Button Content="采用外部版本" Click="ConflictUseExternal_Click" Background="White" Foreground="#78350F" BorderBrush="#FCD34D" BorderThickness="1" Padding="9,4" FontSize="11.5" FontWeight="SemiBold" Margin="0,0,6,0" Cursor="Hand" />
+                            <Button Content="查看外部全文" Click="ConflictViewDiff_Click" Background="White" Foreground="#78350F" BorderBrush="#FCD34D" BorderThickness="1" Padding="9,4" FontSize="11.5" Cursor="Hand" />
+                        </StackPanel>
+                        <TextBlock Text="无论怎么选，未选中的版本都会自动备份至 recovery/ 目录。" Foreground="#A16207" FontSize="10.5" Margin="0,5,0,0" />
+                    </StackPanel>
+                </Border>
+
+                <!-- Row 2: Slim Apple-Notes-Style Formatting & Insert Toolbar -->
+                <Border x:Name="FormatToolbar"
+                        Grid.Row="2"
+                        Background="#FAFBFD"
+                        BorderBrush="#EEF2F6"
+                        BorderThickness="0,0,0,1"
+                        Padding="10,4">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <!-- Font Size Controls -->
+                        <Button Content="A-" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#475569" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="减小字号" Click="FontSizeDown_Click" Focusable="False" />
+                        <TextBlock x:Name="FontSizeLabel" Text="14" Width="22" TextAlignment="Center" VerticalAlignment="Center" FontSize="11" Foreground="#64748B" />
+                        <Button Content="A+" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#475569" FontSize="11" FontWeight="SemiBold" Cursor="Hand" ToolTip="增大字号" Click="FontSizeUp_Click" Focusable="False" />
+
+                        <!-- Color Picker Button -->
+                        <Button x:Name="ColorPickerButton"
+                                Width="26" Height="22"
+                                Margin="2,0,2,0"
+                                Background="Transparent"
+                                BorderThickness="0"
+                                Cursor="Hand"
+                                ToolTip="字体颜色"
+                                Focusable="False"
+                                Click="ColorPickerButton_Click">
+                            <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <TextBlock Text="A" FontSize="11.5" FontWeight="Bold" Foreground="#1E293B" HorizontalAlignment="Center" Margin="0,-2,0,0" />
+                                <Border x:Name="ActiveColorBar" Width="13" Height="2.5" Background="#2563EB" CornerRadius="1" />
+                            </StackPanel>
+                        </Button>
+
+                        <!-- Bold / Italic / Strike -->
+                        <Button Content="B" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="12" FontWeight="Bold" Cursor="Hand" ToolTip="加粗 (Ctrl+B)" Click="BoldButton_Click" Focusable="False" />
+                        <Button Content="I" Width="24" Height="22" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="12" FontStyle="Italic" FontFamily="Georgia" Cursor="Hand" ToolTip="斜体 (Ctrl+I)" Click="ItalicButton_Click" Focusable="False" />
+                        <Button Width="24" Height="22" Background="Transparent" BorderThickness="0" Cursor="Hand" ToolTip="删除线" Click="StrikeButton_Click" Focusable="False">
+                            <TextBlock Text="S" FontSize="12" Foreground="#334155" TextDecorations="Strikethrough" />
+                        </Button>
+
+                        <Border Width="1" Height="14" Background="#DDE3EC" Margin="6,0,6,0" />
+
+                        <!-- Quick Insert: Circular Todo / Apple-Notes Table / Continuous Screenshot -->
+                        <Button Content="○ 待办" Padding="7,2" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="添加圆形待办事项" Click="AddTodoButton_Click" Focusable="False" />
+                        <Button Content="⊞ 表格" Padding="7,2" Margin="0,0,4,0" Background="Transparent" BorderThickness="0" Foreground="#334155" FontSize="11.5" Cursor="Hand" ToolTip="插入或追加一行自定义表格" Click="InsertTableButton_Click" Focusable="False" />
+                        <Button Content="📷 截图" Padding="7,2" Background="#EFF6FF" BorderBrush="#BFDBFE" BorderThickness="1" Foreground="#1D4ED8" FontSize="11.5" FontWeight="SemiBold" Cursor="Hand" ToolTip="内置框选与连续截图 (Ctrl+Alt+S)" Click="ContinuousCaptureButton_Click" Focusable="False">
+                            <Button.Resources>
+                                <Style TargetType="Border">
+                                    <Setter Property="CornerRadius" Value="5" />
+                                </Style>
+                            </Button.Resources>
+                        </Button>
+                    </StackPanel>
+                </Border>
+
+                <!-- Row 3: Clean Apple-Notes Content Area (Rich Text + Circular Todos + Table + Divider & Clean Images) -->
+                <Grid x:Name="BodyContainer" Grid.Row="3" Background="#FFFFFF">
+                    <ScrollViewer x:Name="VisualScroll"
+                                  VerticalScrollBarVisibility="Auto"
+                                  HorizontalScrollBarVisibility="Disabled"
+                                  Padding="15,12">
+                        <StackPanel>
+                            <!-- 1. Pure Rich Text Body (zero raw Markdown syntax; inline compact 🖼 图N links) -->
+                            <RichTextBox x:Name="ProseRichBox"
+                                         Background="Transparent"
+                                         BorderThickness="0"
+                                         FontFamily="Microsoft YaHei UI, Segoe UI"
+                                         FontSize="13.5"
+                                         Foreground="#1E293B"
+                                         MinHeight="72"
+                                         AcceptsReturn="True"
+                                         AcceptsTab="True"
+                                         VerticalScrollBarVisibility="Disabled"
+                                         PreviewKeyDown="ProseRichBox_PreviewKeyDown"
+                                         TextChanged="ProseRichBox_TextChanged"
+                                         SelectionChanged="ProseRichBox_SelectionChanged" />
+
+                            <!-- 2. Apple-Notes-Style Circular Todo List -->
+                            <StackPanel x:Name="TodoSectionPanel" Visibility="Collapsed" Margin="0,8,0,4">
+                                <StackPanel x:Name="TodoListPanel" />
+                                <DockPanel Margin="0,4,0,0">
+                                    <Button x:Name="CollapseDoneButton"
+                                            DockPanel.Dock="Right"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Foreground="#94A3B8"
+                                            FontSize="11"
+                                            Cursor="Hand"
+                                            Click="CollapseDoneButton_Click" />
+                                    <Button Content="+ 添加待办"
+                                            HorizontalAlignment="Left"
+                                            Background="Transparent"
+                                            BorderThickness="0"
+                                            Foreground="#64748B"
+                                            FontSize="11.5"
+                                            Cursor="Hand"
+                                            Click="AddTodoButton_Click" />
+                                </DockPanel>
+                            </StackPanel>
+
+                            <!-- 3. Apple-Notes-Style Customizable Grid Table -->
+                            <StackPanel x:Name="TableSectionPanel" Visibility="Collapsed" Margin="0,12,0,4">
+                                <Border BorderBrush="#CBD5E1" BorderThickness="1" CornerRadius="4" Background="#FFFFFF">
+                                    <Grid x:Name="EditableTableGrid" />
+                                </Border>
+                                <StackPanel Orientation="Horizontal" Margin="0,5,0,0">
+                                    <Button Content="+ 行" Click="TableAddRow_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                    <Button Content="+ 列" Click="TableAddCol_Click" Background="Transparent" BorderThickness="0" Foreground="#64748B" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                    <Button Content="- 行" Click="TableRemoveRow_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,8,0" Cursor="Hand" />
+                                    <Button Content="- 列" Click="TableRemoveCol_Click" Background="Transparent" BorderThickness="0" Foreground="#94A3B8" FontSize="11" Margin="0,0,12,0" Cursor="Hand" />
+                                    <Button Content="删除表格" Click="TableDelete_Click" Background="Transparent" BorderThickness="0" Foreground="#DC2626" FontSize="11" Cursor="Hand" />
+                                </StackPanel>
+                            </StackPanel>
+
+                            <!-- 4. Clean Thin Divider + Pure Images (no verbose title, no noisy filename!) -->
+                            <StackPanel x:Name="ImageGallerySection" Visibility="Collapsed" Margin="0,12,0,4">
+                                <Border Height="1" Background="#E2E8F0" Margin="0,0,0,10" />
+                                <WrapPanel x:Name="GalleryWrapPanel" />
+                            </StackPanel>
+                        </StackPanel>
+                    </ScrollViewer>
+
+                    <!-- Raw YAML + Markdown Source View (optional toggle for power users / Agent inspection) -->
+                    <TextBox x:Name="RawSourceBox"
+                             Visibility="Collapsed"
+                             AcceptsReturn="True"
+                             TextWrapping="Wrap"
+                             FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                             FontSize="12"
+                             Foreground="#1E293B"
+                             Background="#F8FAFC"
+                             BorderThickness="0"
+                             Padding="14,10"
+                             VerticalScrollBarVisibility="Auto"
+                             IsReadOnly="True" />
+                </Grid>
+
+                <!-- Row 4: Slim Footer Bar -->
+                <Border x:Name="FooterBar"
+                        Grid.Row="4"
+                        Background="#F8FAFC"
+                        BorderBrush="#E2E8F0"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="0,0,12,12"
+                        Padding="10,5">
+                    <DockPanel>
+                        <TextBlock x:Name="SaveStatusText"
+                                   DockPanel.Dock="Right"
+                                   Text="已自动保存"
+                                   Foreground="#94A3B8"
+                                   FontSize="11"
+                                   VerticalAlignment="Center" />
+
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="RawToggleButton"
+                                    Content="&lt;/&gt; 源码"
+                                    Click="RawToggleButton_Click"
+                                    Background="Transparent"
+                                    Foreground="#64748B"
+                                    BorderThickness="0"
+                                    Padding="6,2"
+                                    FontSize="11"
+                                    Margin="0,0,6,0"
+                                    Cursor="Hand" />
+                            <Button Content="外部打开"
+                                    Click="OpenExternalButton_Click"
+                                    Background="Transparent"
+                                    Foreground="#64748B"
+                                    BorderThickness="0"
+                                    Padding="6,2"
+                                    FontSize="11"
+                                    Cursor="Hand" />
                         </StackPanel>
                     </DockPanel>
-
-                    <StackPanel x:Name="CheckpointFieldsPanel" Margin="0,7,0,0">
-                        <Grid Margin="0,0,0,5">
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="46" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="下一步" Foreground="#64748B" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <TextBox x:Name="NextActionBox"
-                                     Grid.Column="1"
-                                     FontSize="12.5"
-                                     FontWeight="SemiBold"
-                                     Foreground="#0F172A"
-                                     Background="#FFFFFF"
-                                     BorderBrush="#DBE2EC"
-                                     BorderThickness="1"
-                                     Padding="6,3"
-                                     TextChanged="EditorField_Changed" />
-                        </Grid>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="46" />
-                                <ColumnDefinition Width="*" />
-                                <ColumnDefinition Width="48" />
-                                <ColumnDefinition Width="110" />
-                            </Grid.ColumnDefinitions>
-                            <TextBlock Text="等待" Foreground="#64748B" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <TextBox x:Name="BlockedByBox"
-                                     Grid.Column="1"
-                                     FontSize="12"
-                                     Foreground="#334155"
-                                     Background="#FFFFFF"
-                                     BorderBrush="#DBE2EC"
-                                     BorderThickness="1"
-                                     Padding="6,2"
-                                     Margin="0,0,8,0"
-                                     TextChanged="EditorField_Changed" />
-                            <TextBlock Grid.Column="2" Text="负责人" Foreground="#64748B" FontSize="11.5" FontWeight="SemiBold" VerticalAlignment="Center" />
-                            <TextBox x:Name="AssigneeBox"
-                                     Grid.Column="3"
-                                     FontSize="12"
-                                     Foreground="#334155"
-                                     Background="#FFFFFF"
-                                     BorderBrush="#DBE2EC"
-                                     BorderThickness="1"
-                                     Padding="6,2"
-                                     TextChanged="EditorField_Changed" />
-                        </Grid>
-                    </StackPanel>
-                </StackPanel>
-            </Border>
-
-            <!-- Row 3: WYSIWYG Lightweight Editor Body OR Raw Source View -->
-            <Grid x:Name="BodyContainer" Grid.Row="3" Background="#FFFFFF">
-                <!-- WYSIWYG Lightweight View -->
-                <ScrollViewer x:Name="WysiwygScroll"
-                              VerticalScrollBarVisibility="Auto"
-                              HorizontalScrollBarVisibility="Disabled"
-                              Padding="14,10">
-                    <StackPanel>
-                        <!-- Interactive Todo Checklist (in-place Markdown sync, zero reordering) -->
-                        <StackPanel x:Name="TodoSectionPanel" Visibility="Collapsed" Margin="0,0,0,10">
-                            <DockPanel Margin="0,0,0,4">
-                                <Button x:Name="CollapseDoneButton"
-                                        DockPanel.Dock="Right"
-                                        Background="Transparent"
-                                        BorderThickness="0"
-                                        Foreground="#64748B"
-                                        FontSize="11"
-                                        Cursor="Hand"
-                                        Click="CollapseDoneButton_Click" />
-                                <TextBlock Text="待办勾选（原位留痕）" Foreground="#64748B" FontSize="11.5" FontWeight="Bold" />
-                            </DockPanel>
-                            <StackPanel x:Name="TodoListPanel" />
-                        </StackPanel>
-
-                        <!-- Main Markdown / Draft TextBox (native IME, Undo/Redo, Ctrl+V PNG) -->
-                        <TextBox x:Name="BodyEditorBox"
-                                 AcceptsReturn="True"
-                                 AcceptsTab="True"
-                                 TextWrapping="Wrap"
-                                 FontSize="13"
-                                 Foreground="#1E293B"
-                                 Background="Transparent"
-                                 BorderThickness="0"
-                                 MinHeight="150"
-                                 VerticalScrollBarVisibility="Disabled"
-                                 PreviewKeyDown="BodyEditorBox_PreviewKeyDown"
-                                 TextChanged="BodyEditorBox_TextChanged" />
-
-                        <!-- Lazy-decoded Image Thumbnails (click -> Windows default Photos app) -->
-                        <StackPanel x:Name="AttachmentsPanel" Visibility="Collapsed" Margin="0,10,0,4">
-                            <TextBlock Text="截图与证据入口（点缩略图由系统照片查看器打开）"
-                                       Foreground="#64748B"
-                                       FontSize="11"
-                                       FontWeight="Bold"
-                                       Margin="0,0,0,6" />
-                            <WrapPanel x:Name="ThumbnailsWrap" />
-                            <WrapPanel x:Name="LinksWrap" Margin="0,6,0,0" />
-                        </StackPanel>
-                    </StackPanel>
-                </ScrollViewer>
-
-                <!-- Raw YAML + Markdown Source Mode -->
-                <TextBox x:Name="RawSourceBox"
-                         Visibility="Collapsed"
-                         AcceptsReturn="True"
-                         TextWrapping="Wrap"
-                         FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
-                         FontSize="12"
-                         Foreground="#1E293B"
-                         Background="#F8FAFC"
-                         BorderThickness="0"
-                         Padding="14,10"
-                         VerticalScrollBarVisibility="Auto"
-                         IsReadOnly="True" />
+                </Border>
             </Grid>
-
-            <!-- Row 4: Slim Footer Bar -->
-            <Border x:Name="FooterBar"
-                    Grid.Row="4"
-                    Background="#F8FAFC"
-                    BorderBrush="#E2E8F0"
-                    BorderThickness="0,1,0,0"
-                    CornerRadius="0,0,12,12"
-                    Padding="10,6">
-                <DockPanel>
-                    <TextBlock x:Name="SaveStatusText"
-                               DockPanel.Dock="Right"
-                               Text="已自动保存"
-                               Foreground="#64748B"
-                               FontSize="11"
-                               VerticalAlignment="Center" />
-
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="📷 连续截图"
-                                Click="ContinuousCaptureButton_Click"
-                                Background="#EFF6FF"
-                                Foreground="#1D4ED8"
-                                BorderBrush="#BFDBFE"
-                                BorderThickness="1"
-                                Padding="8,3"
-                                FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Margin="0,0,6,0"
-                                Cursor="Hand" />
-                        <Button x:Name="RawToggleButton"
-                                Content="&lt;/&gt; 源码"
-                                Click="RawToggleButton_Click"
-                                Background="White"
-                                Foreground="#334155"
-                                BorderBrush="#DBE2EC"
-                                BorderThickness="1"
-                                Padding="8,3"
-                                FontSize="11.5"
-                                Margin="0,0,6,0"
-                                Cursor="Hand" />
-                        <Button Content="外部打开"
-                                Click="OpenExternalButton_Click"
-                                Background="White"
-                                Foreground="#334155"
-                                BorderBrush="#DBE2EC"
-                                BorderThickness="1"
-                                Padding="8,3"
-                                FontSize="11.5"
-                                Cursor="Hand" />
-                    </StackPanel>
-                </DockPanel>
-            </Border>
-        </Grid>
-    </Border>
+        </Border>
     </Border>
 </Window>

@@ -2,58 +2,55 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using System.Windows.Threading;
+using LuMemo.App.Controls;
 using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
 using LuMemo.Core.Storage;
-using WpfBrushes = System.Windows.Media.Brushes;
-using WpfButton = System.Windows.Controls.Button;
-using WpfCheckBox = System.Windows.Controls.CheckBox;
-using WpfClipboard = System.Windows.Clipboard;
-using WpfColor = System.Windows.Media.Color;
-using WpfColorConverter = System.Windows.Media.ColorConverter;
-using WpfContextMenu = System.Windows.Controls.ContextMenu;
-using WpfDataFormats = System.Windows.DataFormats;
-using WpfDragEventArgs = System.Windows.DragEventArgs;
-using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
-using WpfMenuItem = System.Windows.Controls.MenuItem;
-using WpfMessageBox = System.Windows.MessageBox;
-using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+using Path = System.IO.Path;
 
 namespace LuMemo.App.Views;
 
 public partial class StickyNoteWindow : Window
 {
-    private sealed record ProjectChoice(string? Id, string Name)
-    {
-        public override string ToString() => Name;
-    }
+    private static readonly (string Name, string Hex)[] PaletteColors =
+    [
+        ("默认黑", "#1E293B"),
+        ("次要灰", "#64748B"),
+        ("强调蓝", "#2563EB"),
+        ("警示红", "#DC2626"),
+        ("完成绿", "#16A34A"),
+        ("提醒橙", "#D97706"),
+        ("标注紫", "#7C3AED")
+    ];
 
     private readonly WorkspaceController _controller;
     private readonly DispatcherTimer _autoSaveTimer;
 
     private NoteDocument _doc;
+    private StructuredNoteBody _structured = new();
     private bool _suppressEvents;
     private bool _isDirty;
     private bool _isPinned;
     private bool _isFolded;
-    private bool _isCheckpointExpanded;
     private bool _collapseCompletedTodos;
     private bool _isRawMode;
     private double _expandedHeight = 560;
+    private double _currentFontSize = RichTextMarkdownConverter.DefaultFontSize;
+    private string _currentColorHex = "#2563EB";
 
     public StickyNoteWindow(WorkspaceController controller, NoteDocument doc, bool startPinned = false)
     {
         _controller = controller;
         _doc = doc;
         _isPinned = startPinned;
-        // New unassigned draft defaults to collapsed checkpoint bar; project notes default to expanded
-        _isCheckpointExpanded = !doc.IsDraft;
 
         InitializeComponent();
 
@@ -66,10 +63,8 @@ public partial class StickyNoteWindow : Window
 
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: false);
 
-        PopulateProjectCombo();
         ReloadFromDocument(doc);
         UpdatePinVisual();
-        UpdateCheckpointVisibility();
     }
 
     public bool IsPinned => _isPinned;
@@ -78,31 +73,29 @@ public partial class StickyNoteWindow : Window
     public void ReloadFromDocument(NoteDocument freshDoc)
     {
         _doc = freshDoc;
+        _structured = StructuredBodyCodec.Parse(_doc.Body);
+
         _suppressEvents = true;
         try
         {
-            TitleTextBox.Text = _doc.Title;
-            NextActionBox.Text = _doc.NextAction ?? "";
-            BlockedByBox.Text = _doc.BlockedBy ?? "";
-            AssigneeBox.Text = _doc.Assignee ?? "";
-
-            int caret = BodyEditorBox.CaretIndex;
-            BodyEditorBox.Text = _doc.Body;
-            BodyEditorBox.CaretIndex = Math.Clamp(caret, 0, BodyEditorBox.Text.Length);
-
-            SelectProjectInCombo(_doc.Project);
+            TitleDisplayBlock.Text = _doc.Title;
+            TitleEditBox.Text = _doc.Title;
             UpdateStatusVisual();
-            RemindSummaryText.Text = _doc.RemindAt.HasValue
-                ? $"⏰ {_doc.RemindAt.Value:MM-dd HH:mm}"
-                : "";
+            UpdateProjectVisual();
+
+            ProseRichBox.Document = RichTextMarkdownConverter.MarkdownToFlowDocument(
+                _structured.ProseMarkdown,
+                OpenRelativeOrAbsoluteTarget);
+
+            RebuildTodoChecklist();
+            RebuildEditableTable();
+            RebuildImageGallery();
 
             ConflictBanner.Visibility = _doc.IsConflictFrozen ? Visibility.Visible : Visibility.Collapsed;
             SaveStatusText.Text = _doc.IsConflictFrozen
                 ? "⏸ 冲突暂停自动保存"
                 : $"已同步 · {_doc.UpdatedAt:HH:mm:ss}";
 
-            RebuildTodoChecklist();
-            RebuildAttachmentsPanel();
             if (_isRawMode)
                 RawSourceBox.Text = FrontMatterCodec.Serialize(_doc);
         }
@@ -117,7 +110,6 @@ public partial class StickyNoteWindow : Window
     {
         if (_isDirty)
         {
-            // Apply local edits into model and trigger Store's safe merge / conflict freeze
             SyncUiIntoDocument();
             var outcome = _controller.SaveNote(_doc);
             if (outcome.Kind == SaveOutcomeKind.ConflictFrozen)
@@ -133,7 +125,6 @@ public partial class StickyNoteWindow : Window
             return;
         }
 
-        // Clean reload without losing cursor
         ReloadFromDocument(diskDoc);
         SaveStatusText.Text = $"外部已刷新 · {DateTime.Now:HH:mm:ss}";
     }
@@ -148,18 +139,18 @@ public partial class StickyNoteWindow : Window
         {
             _expandedHeight = ActualHeight > 120 ? ActualHeight : _expandedHeight;
             ConflictBanner.Visibility = Visibility.Collapsed;
-            CheckpointContainer.Visibility = Visibility.Collapsed;
+            FormatToolbar.Visibility = Visibility.Collapsed;
             BodyContainer.Visibility = Visibility.Collapsed;
             FooterBar.Visibility = Visibility.Collapsed;
             ResizeMode = ResizeMode.NoResize;
-            Height = 56;
+            Height = 54;
             FoldButton.Content = "▾";
             FoldButton.ToolTip = "展开完整便笺";
         }
         else
         {
             ConflictBanner.Visibility = _doc.IsConflictFrozen ? Visibility.Visible : Visibility.Collapsed;
-            CheckpointContainer.Visibility = Visibility.Visible;
+            FormatToolbar.Visibility = Visibility.Visible;
             BodyContainer.Visibility = Visibility.Visible;
             FooterBar.Visibility = Visibility.Visible;
             ResizeMode = ResizeMode.CanResizeWithGrip;
@@ -184,226 +175,433 @@ public partial class StickyNoteWindow : Window
         Close();
     }
 
-    private void PopulateProjectCombo()
-    {
-        ProjectComboBox.Items.Clear();
-        ProjectComboBox.Items.Add(new ProjectChoice(null, "草稿"));
-        foreach (var p in _controller.Config.Projects.Where(p => !p.Archived).OrderBy(p => p.Order))
-            ProjectComboBox.Items.Add(new ProjectChoice(p.Id, p.Name));
-    }
-
-    private void SelectProjectInCombo(string? projectId)
-    {
-        foreach (ProjectChoice choice in ProjectComboBox.Items)
-        {
-            if (string.Equals(choice.Id, projectId, StringComparison.OrdinalIgnoreCase)
-                || (choice.Id == null && string.IsNullOrWhiteSpace(projectId)))
-            {
-                ProjectComboBox.SelectedItem = choice;
-                return;
-            }
-        }
-        ProjectComboBox.SelectedIndex = 0;
-    }
-
     private void UpdateStatusVisual()
     {
         var (fg, bg, border, dot) = _doc.Status.ToBadgePalette();
-        TitleStatusDot.Fill = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(dot));
-        StatusPillButton.Content = $"{_doc.Status.ToDisplayName()} ▾";
-        StatusPillButton.Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(fg));
-        StatusPillButton.Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(bg));
-        StatusPillButton.BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(border));
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(new Ellipse
+        {
+            Width = 7,
+            Height = 7,
+            Fill = RichTextMarkdownConverter.BrushFromHex(dot),
+            Margin = new Thickness(0, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        sp.Children.Add(new TextBlock
+        {
+            Text = _doc.Status.ToDisplayName(),
+            Foreground = RichTextMarkdownConverter.BrushFromHex(fg),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        StatusPillButton.Content = sp;
+        StatusPillButton.Background = RichTextMarkdownConverter.BrushFromHex(bg);
+        StatusPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(border);
+    }
+
+    private void UpdateProjectVisual()
+    {
+        string projLabel = _doc.IsDraft
+            ? "草稿 ▾"
+            : $"{_controller.Config.Projects.FirstOrDefault(p => p.Id == _doc.Project)?.Name ?? _doc.Project} ▾";
+        ProjectPillButton.Content = projLabel;
+        ProjectPillButton.Foreground = RichTextMarkdownConverter.BrushFromHex(_doc.IsDraft ? "#64748B" : "#1D4ED8");
+        ProjectPillButton.Background = RichTextMarkdownConverter.BrushFromHex(_doc.IsDraft ? "#F8FAFC" : "#EFF6FF");
+        ProjectPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(_doc.IsDraft ? "#E2E8F0" : "#DBEAFE");
     }
 
     private void UpdatePinVisual()
     {
-        PinButton.Background = _isPinned
-            ? new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#EFF6FF"))
-            : WpfBrushes.Transparent;
-        PinButton.Foreground = _isPinned
-            ? new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#2563EB"))
-            : new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#64748B"));
+        PinButton.Background = _isPinned ? RichTextMarkdownConverter.BrushFromHex("#EFF6FF") : Brushes.Transparent;
+        PinButton.Foreground = _isPinned ? RichTextMarkdownConverter.BrushFromHex("#2563EB") : RichTextMarkdownConverter.BrushFromHex("#64748B");
         Topmost = true;
     }
 
-    private void UpdateCheckpointVisibility()
-    {
-        CheckpointFieldsPanel.Visibility = _isCheckpointExpanded ? Visibility.Visible : Visibility.Collapsed;
-        ToggleCheckpointButton.Content = _isCheckpointExpanded ? "▴ 收起" : "▾ 展开断点";
-    }
+    #region Apple-Notes Circular Todo List
 
-    private void RebuildTodoChecklist()
+    private void RebuildTodoChecklist(int focusIndex = -1)
     {
         TodoListPanel.Children.Clear();
-        var todos = _doc.ExtractTodos();
-        if (todos.Count == 0)
+        if (_structured.Todos.Count == 0)
         {
             TodoSectionPanel.Visibility = Visibility.Collapsed;
             return;
         }
 
         TodoSectionPanel.Visibility = Visibility.Visible;
-        int doneCount = todos.Count(t => t.IsCompleted);
+        int doneCount = _structured.Todos.Count(t => t.IsCompleted);
         CollapseDoneButton.Visibility = doneCount > 0 ? Visibility.Visible : Visibility.Collapsed;
         CollapseDoneButton.Content = _collapseCompletedTodos
             ? $"▸ 展开已完成 ({doneCount})"
             : $"▾ 折叠已完成 ({doneCount})";
 
-        foreach (var item in todos)
+        TextBox? boxToFocus = null;
+
+        for (int i = 0; i < _structured.Todos.Count; i++)
         {
+            var item = _structured.Todos[i];
             if (_collapseCompletedTodos && item.IsCompleted)
                 continue;
 
-            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            int capturedIndex = i;
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
 
-            if (!string.IsNullOrEmpty(item.CompletedDate))
+            // Right side: optional completion date + subtle delete button
+            var delBtn = new Button
             {
-                var dateBadge = new Border
+                Content = "×",
+                Width = 18,
+                Height = 18,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                Foreground = RichTextMarkdownConverter.BrushFromHex("#CBD5E1"),
+                FontSize = 12,
+                Cursor = Cursors.Hand,
+                ToolTip = "移除此条待办",
+                VerticalAlignment = VerticalAlignment.Center
+            };
+            delBtn.Click += (_, _) =>
+            {
+                if (capturedIndex < _structured.Todos.Count)
                 {
-                    Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F8FAFC")),
-                    BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#E2E8F0")),
-                    BorderThickness = new Thickness(1),
-                    CornerRadius = new CornerRadius(4),
-                    Padding = new Thickness(5, 1, 5, 1),
-                    Margin = new Thickness(6, 0, 0, 0),
-                    Child = new TextBlock
-                    {
-                        Text = item.CompletedDate[5..], // MM-dd
-                        FontSize = 10.5,
-                        Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#94A3B8"))
-                    }
+                    _structured.Todos.RemoveAt(capturedIndex);
+                    RebuildTodoChecklist();
+                    ScheduleAutoSave();
+                }
+            };
+            DockPanel.SetDock(delBtn, Dock.Right);
+            row.Children.Add(delBtn);
+
+            if (item.IsCompleted && !string.IsNullOrEmpty(item.CompletedDate))
+            {
+                string shortDate = item.CompletedDate.Length >= 10 ? item.CompletedDate[5..10] : item.CompletedDate;
+                var dateLabel = new TextBlock
+                {
+                    Text = shortDate,
+                    FontSize = 10.5,
+                    Foreground = RichTextMarkdownConverter.BrushFromHex("#94A3B8"),
+                    VerticalAlignment = VerticalAlignment.Center,
+                    Margin = new Thickness(6, 0, 4, 0)
                 };
-                DockPanel.SetDock(dateBadge, Dock.Right);
-                row.Children.Add(dateBadge);
+                DockPanel.SetDock(dateLabel, Dock.Right);
+                row.Children.Add(dateLabel);
             }
 
-            var textBlock = new TextBlock
+            // Left side: Apple-Notes Circular Check Button ○ / ●✓
+            var circleBorder = new Border
             {
-                Text = item.Text,
-                FontSize = 12.5,
-                TextWrapping = TextWrapping.Wrap,
-                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(item.IsCompleted ? "#94A3B8" : "#1E293B"))
+                Width = 18,
+                Height = 18,
+                CornerRadius = new CornerRadius(9),
+                BorderThickness = new Thickness(1.6),
+                BorderBrush = RichTextMarkdownConverter.BrushFromHex(item.IsCompleted ? "#F59E0B" : "#94A3B8"),
+                Background = item.IsCompleted ? RichTextMarkdownConverter.BrushFromHex("#F59E0B") : Brushes.Transparent,
+                Margin = new Thickness(0, 1, 9, 0),
+                VerticalAlignment = VerticalAlignment.Top,
+                Cursor = Cursors.Hand,
+                Child = item.IsCompleted
+                    ? new TextBlock
+                    {
+                        Text = "✓",
+                        Foreground = Brushes.White,
+                        FontSize = 11,
+                        FontWeight = FontWeights.Bold,
+                        HorizontalAlignment = HorizontalAlignment.Center,
+                        VerticalAlignment = VerticalAlignment.Center
+                    }
+                    : null
             };
-            if (item.IsCompleted)
-                textBlock.TextDecorations = TextDecorations.Strikethrough;
-
-            var cb = new WpfCheckBox
+            circleBorder.MouseLeftButtonUp += (_, _) =>
             {
-                IsChecked = item.IsCompleted,
-                Content = textBlock,
-                VerticalContentAlignment = VerticalAlignment.Center,
-                Cursor = System.Windows.Input.Cursors.Hand
-            };
-
-            int lineIdx = item.LineIndex;
-            cb.Click += (_, _) =>
-            {
-                bool nowChecked = cb.IsChecked == true;
-                _doc.Body = TodoMarkdownHelper.ToggleTodoInPlace(BodyEditorBox.Text, lineIdx, nowChecked);
-                _suppressEvents = true;
-                BodyEditorBox.Text = _doc.Body;
-                _suppressEvents = false;
+                item.IsCompleted = !item.IsCompleted;
+                item.CompletedDate = item.IsCompleted ? DateTime.Now.ToString("yyyy-MM-dd") : null;
                 RebuildTodoChecklist();
                 ScheduleAutoSave();
             };
+            DockPanel.SetDock(circleBorder, Dock.Left);
+            row.Children.Add(circleBorder);
 
-            row.Children.Add(cb);
+            // Inline editable todo text
+            var textBox = new TextBox
+            {
+                Text = item.Text,
+                FontSize = 13.5,
+                Background = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = RichTextMarkdownConverter.BrushFromHex(item.IsCompleted ? "#94A3B8" : "#1E293B"),
+                TextDecorations = item.IsCompleted ? TextDecorations.Strikethrough : null,
+                VerticalContentAlignment = VerticalAlignment.Center
+            };
+            textBox.TextChanged += (_, _) =>
+            {
+                if (_suppressEvents) return;
+                item.Text = textBox.Text;
+                ScheduleAutoSave();
+            };
+            textBox.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.Enter)
+                {
+                    e.Handled = true;
+                    _structured.Todos.Insert(capturedIndex + 1, new EditableTodoItem());
+                    RebuildTodoChecklist(focusIndex: capturedIndex + 1);
+                    ScheduleAutoSave();
+                }
+                else if (e.Key == Key.Back && string.IsNullOrEmpty(textBox.Text))
+                {
+                    e.Handled = true;
+                    _structured.Todos.RemoveAt(capturedIndex);
+                    RebuildTodoChecklist(focusIndex: Math.Max(0, capturedIndex - 1));
+                    ScheduleAutoSave();
+                }
+            };
+
+            if (capturedIndex == focusIndex)
+                boxToFocus = textBox;
+
+            row.Children.Add(textBox);
             TodoListPanel.Children.Add(row);
+        }
+
+        if (boxToFocus != null)
+        {
+            Dispatcher.BeginInvoke(() =>
+            {
+                boxToFocus.Focus();
+                boxToFocus.CaretIndex = boxToFocus.Text.Length;
+            }, DispatcherPriority.Input);
         }
     }
 
-    private void RebuildAttachmentsPanel()
+    #endregion
+
+    #region Apple-Notes Customizable Table
+
+    private void RebuildEditableTable()
     {
-        ThumbnailsWrap.Children.Clear();
-        LinksWrap.Children.Clear();
+        EditableTableGrid.Children.Clear();
+        EditableTableGrid.RowDefinitions.Clear();
+        EditableTableGrid.ColumnDefinitions.Clear();
 
-        var images = _doc.ExtractImageRelativePaths();
-        var links = _doc.ExtractLinks();
-
-        if (images.Count == 0 && links.Count == 0)
+        if (_structured.Table == null || _structured.Table.Rows.Count == 0)
         {
-            AttachmentsPanel.Visibility = Visibility.Collapsed;
+            TableSectionPanel.Visibility = Visibility.Collapsed;
             return;
         }
 
-        AttachmentsPanel.Visibility = Visibility.Visible;
+        TableSectionPanel.Visibility = Visibility.Visible;
+        _structured.Table.NormalizeColumns();
+        int rows = _structured.Table.Rows.Count;
+        int cols = _structured.Table.ColumnCount;
 
-        foreach (var relPath in images)
+        for (int c = 0; c < cols; c++)
+            EditableTableGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        for (int r = 0; r < rows; r++)
+            EditableTableGrid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        for (int r = 0; r < rows; r++)
         {
-            string fullPath = _controller.Store.ResolveAssetFullPath(relPath);
+            for (int c = 0; c < cols; c++)
+            {
+                int rowIdx = r;
+                int colIdx = c;
+
+                var cellBorder = new Border
+                {
+                    BorderBrush = RichTextMarkdownConverter.BrushFromHex("#E2E8F0"),
+                    BorderThickness = new Thickness(
+                        left: c == 0 ? 0 : 1,
+                        top: r == 0 ? 0 : 1,
+                        right: 0,
+                        bottom: 0),
+                    Background = r == 0
+                        ? RichTextMarkdownConverter.BrushFromHex("#F8FAFC")
+                        : Brushes.White,
+                    Padding = new Thickness(7, 5, 7, 5)
+                };
+
+                var cellBox = new TextBox
+                {
+                    Text = _structured.Table.Rows[rowIdx][colIdx],
+                    FontSize = 12.5,
+                    FontWeight = r == 0 ? FontWeights.SemiBold : FontWeights.Normal,
+                    Foreground = RichTextMarkdownConverter.BrushFromHex(r == 0 ? "#334155" : "#1E293B"),
+                    Background = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    TextWrapping = TextWrapping.Wrap,
+                    AcceptsReturn = false,
+                    MinHeight = 20
+                };
+
+                cellBox.TextChanged += (_, _) =>
+                {
+                    if (_suppressEvents || _structured.Table == null) return;
+                    _structured.Table.Rows[rowIdx][colIdx] = cellBox.Text;
+                    ScheduleAutoSave();
+                };
+
+                cellBorder.Child = cellBox;
+                Grid.SetRow(cellBorder, r);
+                Grid.SetColumn(cellBorder, c);
+                EditableTableGrid.Children.Add(cellBorder);
+            }
+        }
+    }
+
+    #endregion
+
+    #region Clean Divider & Pure Image Gallery
+
+    private void RebuildImageGallery()
+    {
+        GalleryWrapPanel.Children.Clear();
+        if (_structured.Images.Count == 0)
+        {
+            ImageGallerySection.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        int shown = 0;
+        for (int i = 0; i < _structured.Images.Count; i++)
+        {
+            var imgItem = _structured.Images[i];
+            string fullPath = _controller.Store.ResolveAssetFullPath(imgItem.RelativePath);
             if (!File.Exists(fullPath))
                 continue;
 
             try
             {
-                // Lazy low-memory thumbnail decode (220px width, OnLoad so file handle is never locked!)
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.DecodePixelWidth = 220;
+                bmp.DecodePixelWidth = 360;
                 bmp.UriSource = new Uri(fullPath);
                 bmp.EndInit();
                 bmp.Freeze();
 
-                var thumbBorder = new Border
+                var container = new Grid { Margin = new Thickness(0, 0, 8, 8) };
+
+                var imgBorder = new Border
                 {
-                    Width = 128,
-                    Margin = new Thickness(0, 0, 8, 6),
-                    BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#DBE2EC")),
+                    BorderBrush = RichTextMarkdownConverter.BrushFromHex("#E2E8F0"),
                     BorderThickness = new Thickness(1),
                     CornerRadius = new CornerRadius(7),
-                    Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F8FAFC")),
-                    Cursor = System.Windows.Input.Cursors.Hand,
-                    ToolTip = $"点击用 Windows 默认照片查看器打开：{Path.GetFileName(fullPath)}"
+                    ClipToBounds = true,
+                    Background = RichTextMarkdownConverter.BrushFromHex("#F8FAFC"),
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"{imgItem.Label} · 点击由 Windows 默认照片查看器打开",
+                    Child = new Image
+                    {
+                        Source = bmp,
+                        MaxWidth = 205,
+                        MaxHeight = 135,
+                        Stretch = Stretch.Uniform
+                    }
                 };
 
-                var sp = new StackPanel();
-                sp.Children.Add(new System.Windows.Controls.Image
+                string capturedFull = fullPath;
+                imgBorder.MouseLeftButtonUp += (_, _) => OpenWithSystemShell(capturedFull);
+                container.Children.Add(imgBorder);
+
+                // Tiny clean tag badge in top-left corner (图1 / 图2)
+                container.Children.Add(new Border
                 {
-                    Source = bmp,
-                    Height = 68,
-                    Stretch = Stretch.UniformToFill
-                });
-                sp.Children.Add(new TextBlock
-                {
-                    Text = Path.GetFileName(fullPath),
-                    FontSize = 10,
-                    Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#64748B")),
-                    Padding = new Thickness(5, 3, 5, 3),
-                    TextTrimming = TextTrimming.CharacterEllipsis
+                    Background = RichTextMarkdownConverter.BrushFromHex("#B80F172A"),
+                    CornerRadius = new CornerRadius(4),
+                    Padding = new Thickness(5, 1, 5, 1),
+                    Margin = new Thickness(5, 5, 0, 0),
+                    HorizontalAlignment = HorizontalAlignment.Left,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    IsHitTestVisible = false,
+                    Child = new TextBlock
+                    {
+                        Text = imgItem.Label,
+                        Foreground = Brushes.White,
+                        FontSize = 10,
+                        FontWeight = FontWeights.SemiBold
+                    }
                 });
 
-                thumbBorder.Child = sp;
-                string capturedFullPath = fullPath;
-                thumbBorder.MouseLeftButtonUp += (_, _) => OpenWithSystemShell(capturedFullPath);
-                ThumbnailsWrap.Children.Add(thumbBorder);
+                // Subtle remove button in top-right corner
+                int capturedIndex = i;
+                var removeBtn = new Button
+                {
+                    Content = "×",
+                    Width = 18,
+                    Height = 18,
+                    Margin = new Thickness(0, 4, 4, 0),
+                    HorizontalAlignment = HorizontalAlignment.Right,
+                    VerticalAlignment = VerticalAlignment.Top,
+                    Background = RichTextMarkdownConverter.BrushFromHex("#AA0F172A"),
+                    Foreground = Brushes.White,
+                    BorderThickness = new Thickness(0),
+                    FontSize = 11,
+                    Cursor = Cursors.Hand,
+                    ToolTip = "从便笺移除此图引用（原图仍安全保留在 assets/）"
+                };
+                removeBtn.Click += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (capturedIndex < _structured.Images.Count)
+                    {
+                        _structured.Images.RemoveAt(capturedIndex);
+                        RebuildImageGallery();
+                        ScheduleAutoSave();
+                    }
+                };
+                container.Children.Add(removeBtn);
+
+                GalleryWrapPanel.Children.Add(container);
+                shown++;
             }
             catch
             {
-                // Ignore corrupt image files without crashing note view
+                // Ignore corrupt image cleanly
             }
         }
 
-        foreach (var link in links)
+        ImageGallerySection.Visibility = shown > 0 ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    #endregion
+
+    private void InsertImageAtCaret(string relativeAssetPath)
+    {
+        string label = $"图{_structured.Images.Count + 1}";
+        _structured.Images.Add(new GalleryImageItem { Label = label, RelativePath = relativeAssetPath });
+
+        // Insert a compact clickable inline pill (🖼 图1) right into the rich text prose
+        var chip = RichTextMarkdownConverter.CreateCompactLinkChip(label, relativeAssetPath, isImageLink: true, OpenRelativeOrAbsoluteTarget);
+        var caret = ProseRichBox.CaretPosition;
+        var para = caret.Paragraph;
+        if (para == null)
         {
-            var chip = new WpfButton
-            {
-                Content = $"{(link.IsWebUrl ? "🔗" : "📁")} {link.DisplayLabel}",
-                FontSize = 11.5,
-                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#1D4ED8")),
-                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F8FAFC")),
-                BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#DBE2EC")),
-                BorderThickness = new Thickness(1),
-                Padding = new Thickness(8, 3, 8, 3),
-                Margin = new Thickness(0, 0, 6, 4),
-                Cursor = System.Windows.Input.Cursors.Hand,
-                ToolTip = link.Target
-            };
-            string target = link.Target;
-            chip.Click += (_, _) => OpenWithSystemShell(target);
-            LinksWrap.Children.Add(chip);
+            para = new Paragraph { Margin = new Thickness(0, 0, 0, 5), LineHeight = 22 };
+            ProseRichBox.Document.Blocks.Add(para);
         }
+
+        para.Inlines.Add(chip);
+        para.Inlines.Add(new Run(" "));
+        ProseRichBox.CaretPosition = para.ContentEnd;
+
+        RebuildImageGallery();
+        ScheduleAutoSave();
+    }
+
+    private void OpenRelativeOrAbsoluteTarget(string target)
+    {
+        if (target.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+            target.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+        {
+            OpenWithSystemShell(target);
+            return;
+        }
+
+        string resolved = Path.IsPathRooted(target)
+            ? target
+            : _controller.Store.ResolveAssetFullPath(target);
+        OpenWithSystemShell(resolved);
     }
 
     private static void OpenWithSystemShell(string target)
@@ -414,17 +612,16 @@ public partial class StickyNoteWindow : Window
         }
         catch (Exception ex)
         {
-            WpfMessageBox.Show($"无法打开目标：{target}\n{ex.Message}", "Lu-memo", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show($"无法打开目标：{target}\n{ex.Message}", "Lu-memo", MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 
     private void SyncUiIntoDocument()
     {
-        _doc.Title = string.IsNullOrWhiteSpace(TitleTextBox.Text) ? "未命名便笺" : TitleTextBox.Text.Trim();
-        _doc.NextAction = string.IsNullOrWhiteSpace(NextActionBox.Text) ? null : NextActionBox.Text.Trim();
-        _doc.BlockedBy = string.IsNullOrWhiteSpace(BlockedByBox.Text) ? null : BlockedByBox.Text.Trim();
-        _doc.Assignee = string.IsNullOrWhiteSpace(AssigneeBox.Text) ? null : AssigneeBox.Text.Trim();
-        _doc.Body = BodyEditorBox.Text;
+        string title = TitleEditBox.Visibility == Visibility.Visible ? TitleEditBox.Text : TitleDisplayBlock.Text;
+        _doc.Title = string.IsNullOrWhiteSpace(title) ? "未命名便笺" : title.Trim();
+        _structured.ProseMarkdown = RichTextMarkdownConverter.FlowDocumentToMarkdown(ProseRichBox.Document);
+        _doc.Body = StructuredBodyCodec.Serialize(_structured, _doc.LineEnding);
     }
 
     private void ScheduleAutoSave()
@@ -468,38 +665,254 @@ public partial class StickyNoteWindow : Window
         }
     }
 
-    private void Header_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
+    #region Title Bar Drag & Inline Rename
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
+        if (e.OriginalSource is TextBox)
+            return;
+
         if (e.ClickCount == 2)
         {
             SetFolded(!_isFolded);
             return;
         }
-        if (e.OriginalSource is not System.Windows.Controls.TextBox)
-            DragMove();
+
+        DragMove();
     }
 
-    private void EditorField_Changed(object sender, TextChangedEventArgs e) => ScheduleAutoSave();
-
-    private void BodyEditorBox_TextChanged(object sender, TextChangedEventArgs e)
+    private void TitleDisplayBlock_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
     {
-        if (_suppressEvents)
+        if (e.ClickCount == 2)
+        {
+            e.Handled = true;
+            BeginTitleRename();
             return;
-        _doc.Body = BodyEditorBox.Text;
-        RebuildTodoChecklist();
-        RebuildAttachmentsPanel();
+        }
+        // Single-click drag on the title itself ALSO moves the window seamlessly!
+        e.Handled = true;
+        DragMove();
+    }
+
+    private void RenameTitleButton_Click(object sender, RoutedEventArgs e) => BeginTitleRename();
+
+    private void BeginTitleRename()
+    {
+        TitleEditBox.Text = TitleDisplayBlock.Text;
+        TitleDisplayBlock.Visibility = Visibility.Collapsed;
+        RenameTitleButton.Visibility = Visibility.Collapsed;
+        TitleEditBox.Visibility = Visibility.Visible;
+        TitleEditBox.Focus();
+        TitleEditBox.SelectAll();
+    }
+
+    private void EndTitleRename(bool commit)
+    {
+        if (TitleEditBox.Visibility != Visibility.Visible)
+            return;
+
+        if (commit && !string.IsNullOrWhiteSpace(TitleEditBox.Text))
+        {
+            string updated = TitleEditBox.Text.Trim();
+            if (updated != TitleDisplayBlock.Text)
+            {
+                TitleDisplayBlock.Text = updated;
+                _doc.Title = updated;
+                ScheduleAutoSave();
+            }
+        }
+
+        TitleEditBox.Visibility = Visibility.Collapsed;
+        TitleDisplayBlock.Visibility = Visibility.Visible;
+        RenameTitleButton.Visibility = Visibility.Visible;
+    }
+
+    private void TitleEditBox_KeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter)
+        {
+            e.Handled = true;
+            EndTitleRename(commit: true);
+        }
+        else if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            EndTitleRename(commit: false);
+        }
+    }
+
+    private void TitleEditBox_LostFocus(object sender, RoutedEventArgs e) => EndTitleRename(commit: true);
+
+    #endregion
+
+    #region Formatting Toolbar Handlers
+
+    private void FontSizeDown_Click(object sender, RoutedEventArgs e)
+    {
+        _currentFontSize = Math.Max(10, _currentFontSize - 1.5);
+        ApplyFontSize(_currentFontSize);
+    }
+
+    private void FontSizeUp_Click(object sender, RoutedEventArgs e)
+    {
+        _currentFontSize = Math.Min(26, _currentFontSize + 1.5);
+        ApplyFontSize(_currentFontSize);
+    }
+
+    private void ApplyFontSize(double size)
+    {
+        FontSizeLabel.Text = Math.Round(size).ToString("0");
+        ProseRichBox.Selection.ApplyPropertyValue(TextElement.FontSizeProperty, size);
+        ProseRichBox.Focus();
         ScheduleAutoSave();
     }
 
-    private void BodyEditorBox_PreviewKeyDown(object sender, WpfKeyEventArgs e)
+    private void ColorPickerButton_Click(object sender, RoutedEventArgs e)
     {
-        // Intercept Ctrl+V when clipboard contains a screenshot image
+        var menu = new ContextMenu();
+        foreach (var (name, hex) in PaletteColors)
+        {
+            var sp = new StackPanel { Orientation = Orientation.Horizontal };
+            sp.Children.Add(new Ellipse
+            {
+                Width = 11,
+                Height = 11,
+                Fill = RichTextMarkdownConverter.BrushFromHex(hex),
+                Margin = new Thickness(0, 0, 8, 0),
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            sp.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+
+            var mi = new MenuItem { Header = sp };
+            string capturedHex = hex;
+            mi.Click += (_, _) =>
+            {
+                _currentColorHex = capturedHex;
+                ActiveColorBar.Background = RichTextMarkdownConverter.BrushFromHex(capturedHex);
+                ProseRichBox.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, RichTextMarkdownConverter.BrushFromHex(capturedHex));
+                ProseRichBox.Focus();
+                ScheduleAutoSave();
+            };
+            menu.Items.Add(mi);
+        }
+        menu.PlacementTarget = ColorPickerButton;
+        menu.IsOpen = true;
+    }
+
+    private void BoldButton_Click(object sender, RoutedEventArgs e)
+    {
+        EditingCommands.ToggleBold.Execute(null, ProseRichBox);
+        ProseRichBox.Focus();
+        ScheduleAutoSave();
+    }
+
+    private void ItalicButton_Click(object sender, RoutedEventArgs e)
+    {
+        EditingCommands.ToggleItalic.Execute(null, ProseRichBox);
+        ProseRichBox.Focus();
+        ScheduleAutoSave();
+    }
+
+    private void StrikeButton_Click(object sender, RoutedEventArgs e)
+    {
+        var current = ProseRichBox.Selection.GetPropertyValue(Inline.TextDecorationsProperty);
+        bool hasStrike = current is TextDecorationCollection col && col.Contains(TextDecorations.Strikethrough[0]);
+        ProseRichBox.Selection.ApplyPropertyValue(
+            Inline.TextDecorationsProperty,
+            hasStrike ? null : TextDecorations.Strikethrough);
+        ProseRichBox.Focus();
+        ScheduleAutoSave();
+    }
+
+    private void ProseRichBox_SelectionChanged(object sender, RoutedEventArgs e)
+    {
+        var sz = ProseRichBox.Selection.GetPropertyValue(TextElement.FontSizeProperty);
+        if (sz is double d)
+        {
+            _currentFontSize = d;
+            FontSizeLabel.Text = Math.Round(d).ToString("0");
+        }
+    }
+
+    private void AddTodoButton_Click(object sender, RoutedEventArgs e)
+    {
+        _structured.Todos.Add(new EditableTodoItem());
+        RebuildTodoChecklist(focusIndex: _structured.Todos.Count - 1);
+        ScheduleAutoSave();
+    }
+
+    private void InsertTableButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (_structured.Table == null)
+        {
+            _structured.Table = EditableTable.CreateDefault();
+        }
+        else
+        {
+            int cols = Math.Max(1, _structured.Table.ColumnCount);
+            _structured.Table.Rows.Add(Enumerable.Repeat("", cols).ToList());
+        }
+        RebuildEditableTable();
+        ScheduleAutoSave();
+    }
+
+    private void TableAddRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_structured.Table == null) return;
+        int cols = Math.Max(1, _structured.Table.ColumnCount);
+        _structured.Table.Rows.Add(Enumerable.Repeat("", cols).ToList());
+        RebuildEditableTable();
+        ScheduleAutoSave();
+    }
+
+    private void TableAddCol_Click(object sender, RoutedEventArgs e)
+    {
+        if (_structured.Table == null) return;
+        foreach (var row in _structured.Table.Rows)
+            row.Add("");
+        RebuildEditableTable();
+        ScheduleAutoSave();
+    }
+
+    private void TableRemoveRow_Click(object sender, RoutedEventArgs e)
+    {
+        if (_structured.Table == null || _structured.Table.Rows.Count <= 1) return;
+        _structured.Table.Rows.RemoveAt(_structured.Table.Rows.Count - 1);
+        RebuildEditableTable();
+        ScheduleAutoSave();
+    }
+
+    private void TableRemoveCol_Click(object sender, RoutedEventArgs e)
+    {
+        if (_structured.Table == null || _structured.Table.ColumnCount <= 1) return;
+        foreach (var row in _structured.Table.Rows)
+        {
+            if (row.Count > 1)
+                row.RemoveAt(row.Count - 1);
+        }
+        RebuildEditableTable();
+        ScheduleAutoSave();
+    }
+
+    private void TableDelete_Click(object sender, RoutedEventArgs e)
+    {
+        _structured.Table = null;
+        RebuildEditableTable();
+        ScheduleAutoSave();
+    }
+
+    #endregion
+
+    private void ProseRichBox_TextChanged(object sender, TextChangedEventArgs e) => ScheduleAutoSave();
+
+    private void ProseRichBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
         if (e.Key == Key.V && (Keyboard.Modifiers & ModifierKeys.Control) == ModifierKeys.Control)
         {
-            if (WpfClipboard.ContainsImage())
+            if (Clipboard.ContainsImage())
             {
                 e.Handled = true;
-                var imgSource = WpfClipboard.GetImage();
+                var imgSource = Clipboard.GetImage();
                 if (imgSource != null)
                 {
                     var encoder = new PngBitmapEncoder();
@@ -507,80 +920,58 @@ public partial class StickyNoteWindow : Window
                     using var ms = new MemoryStream();
                     encoder.Save(ms);
 
-                    SyncUiIntoDocument();
-                    _controller.SaveClipboardOrDroppedImage(_doc, ms.ToArray());
-                    ReloadFromDocument(_doc);
+                    string relPath = _controller.Store.SaveImageBytes(ms.ToArray());
+                    InsertImageAtCaret(relPath);
+                    CommitSave();
                 }
             }
         }
     }
 
-    private void Window_PreviewDragOver(object sender, WpfDragEventArgs e)
+    private void Window_PreviewDragOver(object sender, DragEventArgs e)
     {
-        if (e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+        if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
-            e.Effects = System.Windows.DragDropEffects.Copy;
+            e.Effects = DragDropEffects.Copy;
             e.Handled = true;
         }
     }
 
-    private void Window_Drop(object sender, WpfDragEventArgs e)
+    private void Window_Drop(object sender, DragEventArgs e)
     {
-        if (!e.Data.GetDataPresent(WpfDataFormats.FileDrop))
+        if (!e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetData(DataFormats.FileDrop) is not string[] droppedPaths)
             return;
-
-        if (e.Data.GetData(WpfDataFormats.FileDrop) is not string[] droppedPaths)
-            return;
-
-        SyncUiIntoDocument();
-        string eol = string.IsNullOrEmpty(_doc.LineEnding) ? "\n" : _doc.LineEnding;
 
         foreach (var path in droppedPaths)
         {
             string ext = Path.GetExtension(path).ToLowerInvariant();
             if (ext is ".png" or ".jpg" or ".jpeg" or ".bmp" or ".webp" or ".gif" && File.Exists(path))
             {
-                var bytes = File.ReadAllBytes(path);
-                _controller.SaveClipboardOrDroppedImage(_doc, bytes);
+                string relPath = _controller.Store.SaveImageBytes(File.ReadAllBytes(path));
+                InsertImageAtCaret(relPath);
             }
             else
             {
-                // Non-image file or folder: insert clickable local link without copying large files
                 string name = Path.GetFileName(path);
                 if (string.IsNullOrEmpty(name)) name = path;
-                string mdLink = $"[{name}]({path})";
-                _doc.Body = string.IsNullOrWhiteSpace(_doc.Body) ? mdLink : $"{_doc.Body.TrimEnd()}{eol}{mdLink}";
-                _controller.SaveNote(_doc);
+                var chip = RichTextMarkdownConverter.CreateCompactLinkChip(name, path, isImageLink: false, OpenRelativeOrAbsoluteTarget);
+                var para = ProseRichBox.CaretPosition.Paragraph ?? new Paragraph { Margin = new Thickness(0, 0, 0, 5), LineHeight = 22 };
+                if (para.Parent == null) ProseRichBox.Document.Blocks.Add(para);
+                para.Inlines.Add(chip);
+                para.Inlines.Add(new Run(" "));
+                ScheduleAutoSave();
             }
         }
 
-        ReloadFromDocument(_doc);
-    }
-
-    private void ProjectComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
-    {
-        if (_suppressEvents || ProjectComboBox.SelectedItem is not ProjectChoice choice)
-            return;
-
-        bool wasDraft = _doc.IsDraft;
-        _doc.Project = choice.Id;
-
-        // Auto-expand checkpoint header when binding a draft to a project
-        if (wasDraft && !_doc.IsDraft && !_isCheckpointExpanded)
-        {
-            _isCheckpointExpanded = true;
-            UpdateCheckpointVisibility();
-        }
-
-        ScheduleAutoSave();
+        CommitSave();
     }
 
     private void StatusPillButton_Click(object sender, RoutedEventArgs e)
     {
-        var menu = new WpfContextMenu();
+        var menu = new ContextMenu();
         foreach (var status in NoteStatusCodec.All)
         {
-            var mi = new WpfMenuItem { Header = status.ToDisplayName() };
+            var mi = new MenuItem { Header = status.ToDisplayName() };
             var captured = status;
             mi.Click += (_, _) =>
             {
@@ -594,13 +985,50 @@ public partial class StickyNoteWindow : Window
         menu.IsOpen = true;
     }
 
+    private void ProjectPillButton_Click(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        var draftItem = new MenuItem
+        {
+            Header = "草稿区（不绑定项目）",
+            FontWeight = _doc.IsDraft ? FontWeights.Bold : FontWeights.Normal
+        };
+        draftItem.Click += (_, _) =>
+        {
+            _doc.Project = null;
+            UpdateProjectVisual();
+            ScheduleAutoSave();
+        };
+        menu.Items.Add(draftItem);
+        menu.Items.Add(new Separator());
+
+        foreach (var p in _controller.Config.Projects.Where(p => !p.Archived).OrderBy(p => p.Order))
+        {
+            var mi = new MenuItem
+            {
+                Header = p.Name,
+                FontWeight = string.Equals(_doc.Project, p.Id, StringComparison.OrdinalIgnoreCase) ? FontWeights.Bold : FontWeights.Normal
+            };
+            string pid = p.Id;
+            mi.Click += (_, _) =>
+            {
+                _doc.Project = pid;
+                UpdateProjectVisual();
+                ScheduleAutoSave();
+            };
+            menu.Items.Add(mi);
+        }
+        menu.PlacementTarget = ProjectPillButton;
+        menu.IsOpen = true;
+    }
+
     private void GroupSwitchButton_Click(object sender, RoutedEventArgs e)
     {
         var siblings = _controller.GetNotesForGroup(_doc.Project);
-        var menu = new WpfContextMenu();
+        var menu = new ContextMenu();
         foreach (var note in siblings)
         {
-            var mi = new WpfMenuItem
+            var mi = new MenuItem
             {
                 Header = $"{note.Title}  [{note.Status.ToDisplayName()}]",
                 FontWeight = note.Id == _doc.Id ? FontWeights.Bold : FontWeights.Normal
@@ -610,18 +1038,12 @@ public partial class StickyNoteWindow : Window
             menu.Items.Add(mi);
         }
         menu.Items.Add(new Separator());
-        var createItem = new WpfMenuItem { Header = "+ 在当前分组新建便笺" };
+        var createItem = new MenuItem { Header = "+ 在当前分组新建便笺" };
         createItem.Click += (_, _) => _controller.CreateAndOpenNote(_doc.Project, withCheckpointSkeleton: !_doc.IsDraft);
         menu.Items.Add(createItem);
 
         menu.PlacementTarget = GroupSwitchButton;
         menu.IsOpen = true;
-    }
-
-    private void ToggleCheckpointButton_Click(object sender, RoutedEventArgs e)
-    {
-        _isCheckpointExpanded = !_isCheckpointExpanded;
-        UpdateCheckpointVisibility();
     }
 
     private void CollapseDoneButton_Click(object sender, RoutedEventArgs e)
@@ -655,13 +1077,13 @@ public partial class StickyNoteWindow : Window
             SyncUiIntoDocument();
             RawSourceBox.Text = FrontMatterCodec.Serialize(_doc);
             RawSourceBox.Visibility = Visibility.Visible;
-            WysiwygScroll.Visibility = Visibility.Collapsed;
+            VisualScroll.Visibility = Visibility.Collapsed;
             RawToggleButton.Content = "返回编辑";
         }
         else
         {
             RawSourceBox.Visibility = Visibility.Collapsed;
-            WysiwygScroll.Visibility = Visibility.Visible;
+            VisualScroll.Visibility = Visibility.Visible;
             RawToggleButton.Content = "</> 源码";
         }
     }
@@ -693,11 +1115,12 @@ public partial class StickyNoteWindow : Window
     private void ConflictViewDiff_Click(object sender, RoutedEventArgs e)
     {
         var ext = _doc.ConflictExternalContent ?? "(无外部内容)";
-        WpfMessageBox.Show(ext, $"外部磁盘版本 — {_doc.Title}", MessageBoxButton.OK, MessageBoxImage.Information);
+        MessageBox.Show(ext, $"外部磁盘版本 — {_doc.Title}", MessageBoxButton.OK, MessageBoxImage.Information);
     }
 
     private void Window_Deactivated(object sender, EventArgs e)
     {
+        EndTitleRename(commit: true);
         if (_isDirty && !_doc.IsConflictFrozen)
         {
             _autoSaveTimer.Stop();

@@ -123,7 +123,7 @@ public sealed class WorkspaceStore : IDisposable
         }
 
         string body = withCheckpointSkeleton
-            ? "## 当前进度\n\n\n## 待办\n- [ ] \n\n## 备注与证据\n"
+            ? "- [ ] \n\n| 事项 | 进度 | 备注 |\n| --- | --- | --- |\n|  |  |  |"
             : "";
 
         var doc = new NoteDocument

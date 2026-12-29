@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using LuMemo.App.Services;
 using LuMemo.App.Win32;
+using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
 using WpfBrushes = System.Windows.Media.Brushes;
 using WpfButton = System.Windows.Controls.Button;
@@ -218,10 +219,14 @@ public partial class OverviewWindow : Window
         topRow.Children.Add(titleGroup);
         stack.Children.Add(topRow);
 
-        // Row 2: Next Action (or first snippet of body for drafts)
-        string preview = !string.IsNullOrWhiteSpace(note.NextAction)
-            ? $"下一步：{note.NextAction}"
-            : FirstLineSnippet(note.Body);
+        // Row 2: Smart summary (first uncompleted todo, or NextAction, or first clean prose line)
+        var parsed = StructuredBodyCodec.Parse(note.Body);
+        var openTodo = parsed.Todos.FirstOrDefault(t => !t.IsCompleted && !string.IsNullOrWhiteSpace(t.Text));
+        string preview = openTodo != null
+            ? $"○ {openTodo.Text}"
+            : (!string.IsNullOrWhiteSpace(note.NextAction)
+                ? $"下一步：{note.NextAction}"
+                : FirstLineSnippet(parsed.ProseMarkdown));
 
         if (!string.IsNullOrWhiteSpace(preview))
         {
@@ -278,12 +283,15 @@ public partial class OverviewWindow : Window
         return card;
     }
 
-    private static string FirstLineSnippet(string body)
+    private static string FirstLineSnippet(string prose)
     {
-        if (string.IsNullOrWhiteSpace(body))
+        if (string.IsNullOrWhiteSpace(prose))
             return "(空白便笺)";
-        var first = body.Replace("\r\n", "\n").Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
-        return first.Trim().TrimStart('#', '-', '*', ' ');
+        var first = prose.Replace("\r\n", "\n").Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
+        // Strip basic Markdown/span syntax for clean human preview
+        first = System.Text.RegularExpressions.Regex.Replace(first, @"<[^>]+>", "");
+        first = System.Text.RegularExpressions.Regex.Replace(first, @"\[([^\]]+)\]\([^)]+\)", "🖼 $1");
+        return first.Replace("**", "").Replace("~~", "").Trim().TrimStart('#', '-', '*', ' ');
     }
 
     private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshList();
