@@ -1,0 +1,128 @@
+<Window x:Class="LuMemo.App.Views.OverviewWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        Width="560"
+        Height="640"
+        ResizeMode="CanResizeWithGrip"
+        KeyDown="Window_KeyDown">
+    <Border Margin="6"
+            Background="#160F172A"
+            CornerRadius="14"
+            Padding="2,2,3,4">
+    <Border Background="#FFFFFF"
+            BorderBrush="#CBD5E1"
+            BorderThickness="1"
+            CornerRadius="12">
+
+        <Grid>
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition Height="*" />
+                <RowDefinition Height="Auto" />
+            </Grid.RowDefinitions>
+
+            <!-- Search Bar + Quick Create Buttons -->
+            <Border Grid.Row="0"
+                    Padding="12,11"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,0,0,1"
+                    MouseLeftButtonDown="TopBar_MouseLeftButtonDown">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="×"
+                            Width="28" Height="32"
+                            Margin="6,0,0,0"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#64748B"
+                            FontSize="16"
+                            Cursor="Hand"
+                            Click="CloseButton_Click" />
+                    <Button DockPanel.Dock="Right"
+                            Content="+ 断点"
+                            Height="32"
+                            Padding="10,0"
+                            Margin="6,0,0,0"
+                            Background="#2563EB"
+                            Foreground="White"
+                            BorderThickness="0"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Cursor="Hand"
+                            Click="NewCheckpointButton_Click" />
+                    <Button DockPanel.Dock="Right"
+                            Content="+ 草稿"
+                            Height="32"
+                            Padding="10,0"
+                            Margin="6,0,0,0"
+                            Background="#FFFFFF"
+                            Foreground="#334155"
+                            BorderBrush="#DBE2EC"
+                            BorderThickness="1"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Cursor="Hand"
+                            Click="NewDraftButton_Click" />
+
+                    <Border Background="#F8FAFC" BorderBrush="#93C5FD" BorderThickness="1.5" CornerRadius="8" Padding="8,0">
+                        <DockPanel>
+                            <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="#64748B" />
+                            <TextBox x:Name="SearchBox"
+                                     Height="30"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     VerticalContentAlignment="Center"
+                                     FontSize="12.5"
+                                     Foreground="#0F172A"
+                                     TextChanged="SearchBox_TextChanged" />
+                        </DockPanel>
+                    </Border>
+                </DockPanel>
+            </Border>
+
+            <!-- Quick Filter Pills -->
+            <Border Grid.Row="1"
+                    Background="#FAFCFF"
+                    BorderBrush="#EEF2F6"
+                    BorderThickness="0,0,0,1"
+                    Padding="12,8">
+                <WrapPanel x:Name="FilterPanel" />
+            </Border>
+
+            <!-- Cards List -->
+            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="12,10">
+                <StackPanel x:Name="CardsPanel" />
+            </ScrollViewer>
+
+            <!-- Footer Hints -->
+            <Border Grid.Row="3"
+                    Background="#F8FAFC"
+                    BorderBrush="#E2E8F0"
+                    BorderThickness="0,1,0,0"
+                    CornerRadius="0,0,12,12"
+                    Padding="12,7">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right"
+                            Content="打开工作区目录"
+                            Background="Transparent"
+                            BorderThickness="0"
+                            Foreground="#2563EB"
+                            FontSize="11.5"
+                            Cursor="Hand"
+                            Click="OpenWorkspaceButton_Click" />
+                    <TextBlock Text="单击状态胶囊直接切换状态 · 单击卡片展开便笺 · Esc 关闭"
+                               Foreground="#64748B"
+                               FontSize="11"
+                               VerticalAlignment="Center" />
+                </DockPanel>
+            </Border>
+        </Grid>
+    </Border>
+    </Border>
+</Window>

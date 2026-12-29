@@ -1,0 +1,556 @@
+using System.Collections.Concurrent;
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using LuMemo.Core.Markdown;
+using LuMemo.Core.Models;
+
+namespace LuMemo.Core.Storage;
+
+public enum SaveOutcomeKind
+{
+    Saved,
+    MergedAndSaved,
+    ConflictFrozen
+}
+
+public sealed record SaveOutcome(SaveOutcomeKind Kind, NoteDocument Document, string? Message = null);
+
+public sealed class WorkspaceStore : IDisposable
+{
+    private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
+    private static readonly JsonSerializerOptions JsonOptions = new()
+    {
+        WriteIndented = true,
+        PropertyNameCaseInsensitive = true
+    };
+
+    private readonly ConcurrentDictionary<string, (string Sha256, DateTimeOffset WrittenAt)> _recentSelfWrites =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    private FileSystemWatcher? _watcher;
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _debounceTokens =
+        new(StringComparer.OrdinalIgnoreCase);
+
+    public WorkspaceStore(string rootDirectory)
+    {
+        Paths = new WorkspacePaths(rootDirectory);
+        Paths.EnsureCreated();
+        Config = LoadOrCreateConfig();
+    }
+
+    public WorkspacePaths Paths { get; }
+    public WorkspaceConfig Config { get; private set; }
+
+    public event EventHandler<string>? ExternalFileChanged;
+    public event EventHandler<string>? ExternalFileDeleted;
+
+    public WorkspaceConfig LoadOrCreateConfig()
+    {
+        if (File.Exists(Paths.ConfigFilePath))
+        {
+            try
+            {
+                var json = File.ReadAllText(Paths.ConfigFilePath, Utf8NoBom);
+                var cfg = JsonSerializer.Deserialize<WorkspaceConfig>(json, JsonOptions);
+                if (cfg != null)
+                {
+                    Config = cfg;
+                    return cfg;
+                }
+            }
+            catch
+            {
+                // Keep defaults if config.json is unreadable; preserve broken file in recovery.
+                var backup = Path.Combine(Paths.RecoveryDirectory, $"config-corrupt-{DateTime.Now:yyyyMMdd-HHmmss}.json");
+                File.Copy(Paths.ConfigFilePath, backup, overwrite: true);
+            }
+        }
+
+        Config = new WorkspaceConfig();
+        SaveConfig();
+        return Config;
+    }
+
+    public void SaveConfig()
+    {
+        Paths.EnsureCreated();
+        var json = JsonSerializer.Serialize(Config, JsonOptions);
+        AtomicWriteText(Paths.ConfigFilePath, json);
+    }
+
+    public List<NoteDocument> LoadAllActiveNotes()
+    {
+        Paths.EnsureCreated();
+        var results = new List<NoteDocument>();
+        foreach (var file in Directory.EnumerateFiles(Paths.NotesDirectory, "*.md", SearchOption.TopDirectoryOnly))
+        {
+            try
+            {
+                var raw = ReadAllTextShared(file);
+                results.Add(FrontMatterCodec.Parse(raw, file));
+            }
+            catch
+            {
+                // Skip transiently locked file; watcher will re-deliver.
+            }
+        }
+
+        results.Sort((a, b) => b.UpdatedAt.CompareTo(a.UpdatedAt));
+        return results;
+    }
+
+    public NoteDocument? LoadNote(string filePath)
+    {
+        if (!File.Exists(filePath))
+            return null;
+        var raw = ReadAllTextShared(filePath);
+        return FrontMatterCodec.Parse(raw, filePath);
+    }
+
+    public NoteDocument CreateNote(string title, string? projectId = null, bool withCheckpointSkeleton = false)
+    {
+        Paths.EnsureCreated();
+        string slug = SanitizeId(title);
+        string uniqueId = $"{slug}-{DateTime.Now:yyyyMMdd-HHmmss}";
+        string filePath = Path.Combine(Paths.NotesDirectory, $"{uniqueId}.md");
+        int counter = 1;
+        while (File.Exists(filePath))
+        {
+            uniqueId = $"{slug}-{DateTime.Now:yyyyMMdd-HHmmss}-{counter++}";
+            filePath = Path.Combine(Paths.NotesDirectory, $"{uniqueId}.md");
+        }
+
+        string body = withCheckpointSkeleton
+            ? "## 当前进度\n\n\n## 待办\n- [ ] \n\n## 备注与证据\n"
+            : "";
+
+        var doc = new NoteDocument
+        {
+            SchemaVersion = 1,
+            Id = uniqueId,
+            Project = string.IsNullOrWhiteSpace(projectId) ? null : projectId,
+            Title = string.IsNullOrWhiteSpace(title) ? "快速草稿" : title.Trim(),
+            Status = NoteStatus.InProgress,
+            UpdatedAt = DateTimeOffset.Now,
+            Source = "manual",
+            Body = body,
+            FilePath = filePath
+        };
+
+        var serialized = FrontMatterCodec.Serialize(doc);
+        WriteAndTrack(doc, serialized);
+        return doc;
+    }
+
+    /// <summary>
+    /// Saves a note atomically with optimistic SHA-256 verification.
+    /// Attempts clean non-overlapping field/body merge if disk changed;
+    /// freezes auto-save without overwriting on genuine conflict.
+    /// </summary>
+    public SaveOutcome SaveNote(NoteDocument doc, bool updateTimestamp = true)
+    {
+        Paths.EnsureCreated();
+        if (string.IsNullOrWhiteSpace(doc.FilePath))
+            doc.FilePath = Path.Combine(Paths.NotesDirectory, $"{doc.Id}.md");
+
+        if (doc.IsConflictFrozen)
+            return new SaveOutcome(SaveOutcomeKind.ConflictFrozen, doc, "当前便笺处于冲突暂停状态，等待用户确认。");
+
+        if (File.Exists(doc.FilePath) && !string.IsNullOrEmpty(doc.BaseSha256))
+        {
+            string diskRaw = ReadAllTextShared(doc.FilePath);
+            string diskHash = FrontMatterCodec.ComputeSha256(diskRaw);
+
+            if (!string.Equals(diskHash, doc.BaseSha256, StringComparison.Ordinal))
+            {
+                // Try clean non-overlapping 3-way merge: Front Matter vs Body.
+                if (TryMergeNonOverlapping(doc, diskRaw, out var mergedDoc))
+                {
+                    if (updateTimestamp)
+                        mergedDoc.UpdatedAt = DateTimeOffset.Now;
+                    string mergedText = FrontMatterCodec.Serialize(mergedDoc);
+                    WriteAndTrack(mergedDoc, mergedText);
+                    return new SaveOutcome(SaveOutcomeKind.MergedAndSaved, mergedDoc, "已自动合并无冲突的外部更新。");
+                }
+
+                // True collision: freeze auto-save (block overwrite) and keep both versions intact.
+                doc.IsConflictFrozen = true;
+                doc.ConflictExternalContent = diskRaw;
+                return new SaveOutcome(SaveOutcomeKind.ConflictFrozen, doc, "检测到外部修改碰撞，已暂停自动保存。");
+            }
+        }
+
+        if (updateTimestamp)
+            doc.UpdatedAt = DateTimeOffset.Now;
+
+        string serialized = FrontMatterCodec.Serialize(doc);
+        WriteAndTrack(doc, serialized);
+        return new SaveOutcome(SaveOutcomeKind.Saved, doc);
+    }
+
+    public NoteDocument ResolveConflictKeepLocal(NoteDocument doc)
+    {
+        if (!string.IsNullOrEmpty(doc.ConflictExternalContent))
+            WriteRecoveryBackup(doc.Id, "external", doc.ConflictExternalContent);
+
+        doc.IsConflictFrozen = false;
+        doc.ConflictExternalContent = null;
+        doc.HasExternalUpdate = false;
+        doc.UpdatedAt = DateTimeOffset.Now;
+
+        string serialized = FrontMatterCodec.Serialize(doc);
+        WriteAndTrack(doc, serialized);
+        return doc;
+    }
+
+    public NoteDocument ResolveConflictUseExternal(NoteDocument doc)
+    {
+        string localSnapshot = FrontMatterCodec.Serialize(doc);
+        WriteRecoveryBackup(doc.Id, "local", localSnapshot);
+
+        string diskRaw = doc.ConflictExternalContent ?? (File.Exists(doc.FilePath) ? ReadAllTextShared(doc.FilePath) : localSnapshot);
+        var fresh = FrontMatterCodec.Parse(diskRaw, doc.FilePath);
+        fresh.IsConflictFrozen = false;
+        fresh.ConflictExternalContent = null;
+        fresh.HasExternalUpdate = false;
+        return fresh;
+    }
+
+    public string SaveImageBytes(byte[] pngBytes, string extension = ".png")
+    {
+        Paths.EnsureCreated();
+        string hashHex = Convert.ToHexString(SHA256.HashData(pngBytes))[..6].ToLowerInvariant();
+        string fileName = $"{DateTime.Now:yyyyMMdd-HHmmss}-{hashHex}{extension}";
+        string destPath = Path.Combine(Paths.AssetsDirectory, fileName);
+
+        int suffix = 1;
+        while (File.Exists(destPath))
+        {
+            fileName = $"{DateTime.Now:yyyyMMdd-HHmmss}-{hashHex}-{suffix++}{extension}";
+            destPath = Path.Combine(Paths.AssetsDirectory, fileName);
+        }
+
+        string tmpPath = $"{destPath}.{Environment.ProcessId}.tmp";
+        File.WriteAllBytes(tmpPath, pngBytes);
+        File.Move(tmpPath, destPath, overwrite: true);
+
+        return $"../assets/{fileName}";
+    }
+
+    public string ResolveAssetFullPath(string relativePath)
+    {
+        string normalized = relativePath.Replace('/', Path.DirectorySeparatorChar);
+        return Path.GetFullPath(Path.Combine(Paths.NotesDirectory, normalized));
+    }
+
+    public void ArchiveNote(NoteDocument doc)
+    {
+        Paths.EnsureCreated();
+        if (!File.Exists(doc.FilePath))
+            return;
+
+        string dest = Path.Combine(Paths.ArchiveDirectory, Path.GetFileName(doc.FilePath));
+        File.Move(doc.FilePath, dest, overwrite: true);
+        doc.FilePath = dest;
+    }
+
+    public void DeleteNoteToRecovery(NoteDocument doc)
+    {
+        Paths.EnsureCreated();
+        if (!File.Exists(doc.FilePath))
+            return;
+
+        string name = $"{doc.Id}-deleted-{DateTime.Now:yyyyMMdd-HHmmss}.md";
+        string dest = Path.Combine(Paths.RecoveryDirectory, name);
+        File.Move(doc.FilePath, dest, overwrite: true);
+    }
+
+    public int CleanupUnreferencedAssetsToRecovery()
+    {
+        Paths.EnsureCreated();
+        var referencedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var dir in new[] { Paths.NotesDirectory, Paths.ArchiveDirectory })
+        {
+            foreach (var file in Directory.EnumerateFiles(dir, "*.md", SearchOption.TopDirectoryOnly))
+            {
+                var raw = ReadAllTextShared(file);
+                foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(raw))
+                {
+                    referencedNames.Add(Path.GetFileName(rel));
+                }
+            }
+        }
+
+        int moved = 0;
+        foreach (var asset in Directory.EnumerateFiles(Paths.AssetsDirectory))
+        {
+            string fileName = Path.GetFileName(asset);
+            if (fileName.StartsWith(".", StringComparison.Ordinal))
+                continue;
+            if (!referencedNames.Contains(fileName))
+            {
+                string dest = Path.Combine(Paths.RecoveryDirectory, $"orphan-{DateTime.Now:yyyyMMdd-HHmmss}-{fileName}");
+                File.Move(asset, dest, overwrite: true);
+                moved++;
+            }
+        }
+
+        return moved;
+    }
+
+    public void ExportWorkspaceZip(string destinationZipPath)
+    {
+        if (File.Exists(destinationZipPath))
+            File.Delete(destinationZipPath);
+        ZipFile.CreateFromDirectory(Paths.RootDirectory, destinationZipPath, CompressionLevel.Optimal, includeBaseDirectory: false);
+    }
+
+    public List<NoteDocument> Search(IEnumerable<NoteDocument> notes, string? query, string? filterMode = null)
+    {
+        IEnumerable<NoteDocument> seq = notes;
+
+        seq = filterMode switch
+        {
+            "actionable" => seq.Where(n => n.Status == NoteStatus.InProgress),
+            "waiting" => seq.Where(n => n.Status is NoteStatus.WaitingAgent or NoteStatus.WaitingQuota or NoteStatus.Paused),
+            "review" => seq.Where(n => n.Status == NoteStatus.WaitingReview),
+            "drafts" => seq.Where(n => n.IsDraft),
+            _ => seq
+        };
+
+        if (!string.IsNullOrWhiteSpace(query))
+        {
+            var terms = query.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            seq = seq.Where(n => terms.All(t =>
+                ContainsIgnoreCase(n.Title, t)
+                || ContainsIgnoreCase(n.NextAction, t)
+                || ContainsIgnoreCase(n.BlockedBy, t)
+                || ContainsIgnoreCase(n.Project, t)
+                || ContainsIgnoreCase(n.Status.ToDisplayName(), t)
+                || ContainsIgnoreCase(n.Body, t)));
+        }
+
+        return seq.OrderByDescending(n => n.UpdatedAt).ToList();
+    }
+
+    public void StartWatching()
+    {
+        if (_watcher != null)
+            return;
+
+        Paths.EnsureCreated();
+        _watcher = new FileSystemWatcher(Paths.NotesDirectory, "*.md")
+        {
+            NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.Size | NotifyFilters.CreationTime,
+            IncludeSubdirectories = false,
+            EnableRaisingEvents = true
+        };
+
+        _watcher.Changed += (_, e) => ScheduleExternalCheck(e.FullPath);
+        _watcher.Created += (_, e) => ScheduleExternalCheck(e.FullPath);
+        _watcher.Renamed += (_, e) =>
+        {
+            if (e.FullPath.EndsWith(".md", StringComparison.OrdinalIgnoreCase))
+                ScheduleExternalCheck(e.FullPath);
+        };
+        _watcher.Deleted += (_, e) =>
+        {
+            if (!e.FullPath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+                ExternalFileDeleted?.Invoke(this, e.FullPath);
+        };
+    }
+
+    public void StopWatching()
+    {
+        if (_watcher != null)
+        {
+            _watcher.EnableRaisingEvents = false;
+            _watcher.Dispose();
+            _watcher = null;
+        }
+    }
+
+    private void ScheduleExternalCheck(string fullPath)
+    {
+        if (fullPath.EndsWith(".tmp", StringComparison.OrdinalIgnoreCase))
+            return;
+
+        if (_debounceTokens.TryRemove(fullPath, out var existing))
+        {
+            existing.Cancel();
+            existing.Dispose();
+        }
+
+        var cts = new CancellationTokenSource();
+        _debounceTokens[fullPath] = cts;
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await Task.Delay(250, cts.Token).ConfigureAwait(false);
+                if (!File.Exists(fullPath))
+                    return;
+
+                string raw = ReadAllTextShared(fullPath);
+                string hash = FrontMatterCodec.ComputeSha256(raw);
+
+                if (_recentSelfWrites.TryGetValue(fullPath, out var selfWrite)
+                    && string.Equals(selfWrite.Sha256, hash, StringComparison.Ordinal)
+                    && (DateTimeOffset.UtcNow - selfWrite.WrittenAt).TotalSeconds < 5)
+                {
+                    return;
+                }
+
+                ExternalFileChanged?.Invoke(this, fullPath);
+            }
+            catch (OperationCanceledException)
+            {
+            }
+            catch
+            {
+                // Transient share violation during external save; next FS event will retry.
+            }
+        });
+    }
+
+    private void WriteAndTrack(NoteDocument doc, string content)
+    {
+        string hash = FrontMatterCodec.ComputeSha256(content);
+        _recentSelfWrites[doc.FilePath] = (hash, DateTimeOffset.UtcNow);
+        AtomicWriteText(doc.FilePath, content);
+
+        var reparsed = FrontMatterCodec.Parse(content, doc.FilePath);
+        doc.RawFrontMatterLines = reparsed.RawFrontMatterLines;
+        doc.BaseSha256 = hash;
+        doc.BaseRawContent = content;
+    }
+
+    private static void AtomicWriteText(string targetPath, string content)
+    {
+        string dir = Path.GetDirectoryName(targetPath)!;
+        Directory.CreateDirectory(dir);
+        string tmpPath = $"{targetPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+
+        using (var fs = new FileStream(tmpPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+        using (var writer = new StreamWriter(fs, Utf8NoBom))
+        {
+            writer.Write(content);
+            writer.Flush();
+            fs.Flush(flushToDisk: true);
+        }
+
+        if (File.Exists(targetPath))
+            File.Replace(tmpPath, targetPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+        else
+            File.Move(tmpPath, targetPath);
+    }
+
+    private bool TryMergeNonOverlapping(NoteDocument localDoc, string diskRaw, out NoteDocument merged)
+    {
+        merged = localDoc;
+        if (string.IsNullOrEmpty(localDoc.BaseRawContent))
+            return false;
+
+        var baseDoc = FrontMatterCodec.Parse(localDoc.BaseRawContent, localDoc.FilePath);
+        var diskDoc = FrontMatterCodec.Parse(diskRaw, localDoc.FilePath);
+
+        bool localBodyChanged = !string.Equals(NormalizeEol(localDoc.Body), NormalizeEol(baseDoc.Body), StringComparison.Ordinal);
+        bool diskBodyChanged = !string.Equals(NormalizeEol(diskDoc.Body), NormalizeEol(baseDoc.Body), StringComparison.Ordinal);
+
+        // If BOTH sides modified the body, do NOT guess — freeze and let the user decide.
+        if (localBodyChanged && diskBodyChanged)
+            return false;
+
+        // Check each scalar front-matter field for simultaneous conflicting edits.
+        if (!TryMergeField(baseDoc.Project, localDoc.Project, diskDoc.Project, out var project)) return false;
+        if (!TryMergeField(baseDoc.Title, localDoc.Title, diskDoc.Title, out var title)) return false;
+        if (!TryMergeField(baseDoc.Status, localDoc.Status, diskDoc.Status, out var status)) return false;
+        if (!TryMergeField(baseDoc.Assignee, localDoc.Assignee, diskDoc.Assignee, out var assignee)) return false;
+        if (!TryMergeField(baseDoc.NextAction, localDoc.NextAction, diskDoc.NextAction, out var nextAction)) return false;
+        if (!TryMergeField(baseDoc.BlockedBy, localDoc.BlockedBy, diskDoc.BlockedBy, out var blockedBy)) return false;
+        if (!TryMergeField(baseDoc.RemindAt, localDoc.RemindAt, diskDoc.RemindAt, out var remindAt)) return false;
+
+        // Clean merge succeeded: preserve disk's raw front-matter lines (in case external added unknown fields).
+        diskDoc.Project = project;
+        diskDoc.Title = title ?? diskDoc.Title;
+        diskDoc.Status = status;
+        diskDoc.Assignee = assignee;
+        diskDoc.NextAction = nextAction;
+        diskDoc.BlockedBy = blockedBy;
+        diskDoc.RemindAt = remindAt;
+        diskDoc.Body = localBodyChanged ? localDoc.Body : diskDoc.Body;
+        diskDoc.Source = localDoc.Source;
+        merged = diskDoc;
+        return true;
+    }
+
+    private static bool TryMergeField<T>(T baseVal, T localVal, T diskVal, out T merged)
+    {
+        bool localChanged = !EqualityComparer<T>.Default.Equals(localVal, baseVal);
+        bool diskChanged = !EqualityComparer<T>.Default.Equals(diskVal, baseVal);
+
+        if (localChanged && diskChanged && !EqualityComparer<T>.Default.Equals(localVal, diskVal))
+        {
+            merged = localVal;
+            return false;
+        }
+
+        merged = localChanged ? localVal : diskVal;
+        return true;
+    }
+
+    private void WriteRecoveryBackup(string noteId, string tag, string content)
+    {
+        Paths.EnsureCreated();
+        string file = Path.Combine(Paths.RecoveryDirectory, $"{noteId}-conflict-{tag}-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+        AtomicWriteText(file, content);
+    }
+
+    private static string ReadAllTextShared(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(fs, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
+        return reader.ReadToEnd();
+    }
+
+    private static string NormalizeEol(string s) => s.Replace("\r\n", "\n");
+
+    private static bool ContainsIgnoreCase(string? haystack, string needle) =>
+        !string.IsNullOrEmpty(haystack) && haystack.Contains(needle, StringComparison.OrdinalIgnoreCase);
+
+    private static string SanitizeId(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input))
+            return "draft";
+
+        var sb = new StringBuilder();
+        foreach (var ch in input.Trim().ToLowerInvariant())
+        {
+            if (char.IsAsciiLetterOrDigit(ch))
+                sb.Append(ch);
+            else if (ch is ' ' or '-' or '_')
+                sb.Append('-');
+        }
+
+        string cleaned = sb.ToString().Trim('-');
+        while (cleaned.Contains("--", StringComparison.Ordinal))
+            cleaned = cleaned.Replace("--", "-", StringComparison.Ordinal);
+
+        return string.IsNullOrEmpty(cleaned) ? "note" : cleaned[..Math.Min(cleaned.Length, 24)];
+    }
+
+    public void Dispose()
+    {
+        StopWatching();
+        foreach (var cts in _debounceTokens.Values)
+        {
+            cts.Cancel();
+            cts.Dispose();
+        }
+        _debounceTokens.Clear();
+    }
+}

@@ -4,8 +4,8 @@
 
 *Local-first, ultra-lightweight Windows desktop sticky notes designed for fast context resumption and human–AI agent collaboration.*
 
-> **项目当前状态：** `v0.2 — Specification Finalized`  
-> 已完成产品规格评审、数据与协作契约及架构选型基线，下一步进入 Phase 1 原生原型与性能实测阶段。
+> **项目当前状态：** `v0.1 — Phase 1 Native Prototype Complete`  
+> 已完成 Windows 原生 C# / WPF (.NET 10) Phase 1 原型并通过真实主机性能实测：**冷启动中位数 `737 ms`**、**6 便笺收纳态工作集 `90.23 MB`（私用 `44.93 MB`，0 子进程）**、**空闲 CPU `0%`**。下一步推进 Phase 2（完整 MVP：定时提醒、设置向导、深浅色与便携发布包）。
 
 ---
 
@@ -34,15 +34,47 @@ Lu-memo **不是**重型项目管理系统，也不是庞大知识库，它只�
 
 详见 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
+## 快速构建与运行（Windows 10/11 x64）
+
+需要安装 [.NET 10 SDK](https://dotnet.microsoft.com/)（无需 Visual Studio 或 C++ Build Tools）：
+
+```powershell
+# 1. 运行核心单元测试（含未知字段保真、冲突阻塞、100 便笺 / 1000 待办规模测试）
+dotnet test src/LuMemo.sln -c Release
+
+# 2. 发布便携版（开启 ReadyToRun）
+dotnet publish src/LuMemo.App/LuMemo.App.csproj -c Release -r win-x64 --no-self-contained -p:PublishReadyToRun=true -o publish/portable-win-x64
+
+# 3. 启动桌面应用（可选 --workspace 指定本地便笺目录）
+.\publish\portable-win-x64\LuMemo.exe --workspace .\local-workspace
+
+# 4. 运行本机性能基准测量脚本
+.\scripts\benchmark-phase1.ps1 -ExePath .\publish\portable-win-x64\LuMemo.exe
+```
+
+默认全局快捷键（均可在 `config.json` 自定义）：
+- `Ctrl + Alt + Space`：显示 / 隐藏屏幕边缘收纳条
+- `Ctrl + Alt + N`：新建快速自由草稿
+- `Ctrl + Alt + O`：打开多项目与草稿总览（即打即搜）
+- `Ctrl + Alt + S`：启动内置连续截图（拖选自动存入 `assets/` 并入笺，`Esc` 结束）
+
 ## 仓库结构
 
 ```text
 Lu-memo/
-├── README.md                  # 项目概览与定位
+├── README.md                  # 项目概览、快速构建与快捷键
 ├── LICENSE                    # MIT 开源协议
 ├── CONTRIBUTING.md            # 贡献与协作规范
+├── src/
+│   ├── LuMemo.sln             # .NET 10 解决方案
+│   ├── LuMemo.Core/           # 零 UI 依赖核心引擎（保真 Front Matter、原子写入、冲突阻塞、检索）
+│   ├── LuMemo.App/            # Windows 原生 WPF 桌面端（纯 Win32 托盘/边缘停靠/连续截图）
+│   └── LuMemo.Tests/          # xUnit 单元测试与并发/规模测试
+├── scripts/
+│   └── benchmark-phase1.ps1   # 真实主机启动/内存/CPU 基准测试脚本
 ├── docs/
 │   ├── ARCHITECTURE.md        # 系统架构、模块划分与技术选型决策 (ADR)
+│   ├── BENCHMARKS.md          # Phase 1 真实主机实测基准报告
 │   ├── DATA_FORMAT.md         # Markdown + YAML Front Matter 数据与 Agent 协作规范
 │   └── ROADMAP.md             # 分阶段开发路线图与非目标边界
 ├── examples/
@@ -53,6 +85,7 @@ Lu-memo/
 
 ## 文档索引
 
+- [性能与可靠性实测报告 (BENCHMARKS.md)](docs/BENCHMARKS.md) — Phase 1 冷启动 `737ms` / 内存 `90MB` / 空闲 CPU `0%` 实测对照
 - [数据与 Agent 协作规范 (DATA_FORMAT.md)](docs/DATA_FORMAT.md) — 目录结构、Front Matter 字段、状态枚举、原子写入与冲突阻塞协议
 - [架构设计与技术选型 (ARCHITECTURE.md)](docs/ARCHITECTURE.md) — 性能预算、原生架构方案与模块规划
 - [开发路线图 (ROADMAP.md)](docs/ROADMAP.md) — 从原生原型到 MVP、截图增强与本地 CLI 的演进计划

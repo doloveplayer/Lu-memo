@@ -1,0 +1,322 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using LuMemo.App.Services;
+using LuMemo.App.Win32;
+using LuMemo.Core.Models;
+using WpfBrushes = System.Windows.Media.Brushes;
+using WpfButton = System.Windows.Controls.Button;
+using WpfColor = System.Windows.Media.Color;
+using WpfColorConverter = System.Windows.Media.ColorConverter;
+using WpfContextMenu = System.Windows.Controls.ContextMenu;
+using WpfKeyEventArgs = System.Windows.Input.KeyEventArgs;
+using WpfMenuItem = System.Windows.Controls.MenuItem;
+using WpfMouseButtonEventArgs = System.Windows.Input.MouseButtonEventArgs;
+
+namespace LuMemo.App.Views;
+
+public partial class OverviewWindow : Window
+{
+    private readonly WorkspaceController _controller;
+    private string _activeFilter = "all";
+
+    public OverviewWindow(WorkspaceController controller)
+    {
+        _controller = controller;
+        InitializeComponent();
+        SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: false);
+        Loaded += (_, _) => RefreshList();
+    }
+
+    public void FocusSearchBox()
+    {
+        SearchBox.Focus();
+        SearchBox.SelectAll();
+    }
+
+    public void PositionNearDock(EdgeDockWindow? dock)
+    {
+        var wa = SystemParameters.WorkArea;
+        if (dock != null && _controller.Config.Dock.Edge == "right")
+        {
+            Left = Math.Max(wa.Left + 20, dock.Left - Width - 10);
+            Top = Math.Clamp(wa.Top + 60, wa.Top + 16, wa.Bottom - Height - 16);
+        }
+        else if (dock != null && _controller.Config.Dock.Edge == "left")
+        {
+            Left = Math.Min(wa.Right - Width - 20, dock.Left + dock.ActualWidth + 10);
+            Top = Math.Clamp(wa.Top + 60, wa.Top + 16, wa.Bottom - Height - 16);
+        }
+        else
+        {
+            Left = (wa.Width - Width) / 2.0 + wa.Left;
+            Top = wa.Top + 64;
+        }
+    }
+
+    public void RefreshList()
+    {
+        BuildFilterPills();
+        CardsPanel.Children.Clear();
+
+        var matches = _controller.Store.Search(_controller.Notes, SearchBox.Text, _activeFilter);
+        if (matches.Count == 0)
+        {
+            CardsPanel.Children.Add(new TextBlock
+            {
+                Text = "没有匹配的便笺，可点击右上角「+ 草稿」或「+ 断点」新建。",
+                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#94A3B8")),
+                FontSize = 12.5,
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Center,
+                Margin = new Thickness(0, 48, 0, 0)
+            });
+            return;
+        }
+
+        foreach (var note in matches)
+            CardsPanel.Children.Add(BuildNoteCard(note));
+    }
+
+    private void BuildFilterPills()
+    {
+        FilterPanel.Children.Clear();
+        var all = _controller.Notes;
+
+        var defs = new (string Key, string Label, int Count)[]
+        {
+            ("all", "全部", all.Count),
+            ("actionable", "现在能推进", all.Count(n => n.Status == NoteStatus.InProgress)),
+            ("waiting", "等额度/外部", all.Count(n => n.Status is NoteStatus.WaitingAgent or NoteStatus.WaitingQuota or NoteStatus.Paused)),
+            ("review", "待我审核", all.Count(n => n.Status == NoteStatus.WaitingReview)),
+            ("drafts", "草稿", all.Count(n => n.IsDraft))
+        };
+
+        foreach (var (key, label, count) in defs)
+        {
+            bool active = _activeFilter == key;
+            var btn = new WpfButton
+            {
+                Content = $"{label} ({count})",
+                FontSize = 11.5,
+                FontWeight = FontWeights.SemiBold,
+                Padding = new Thickness(10, 4, 10, 4),
+                Margin = new Thickness(0, 0, 6, 4),
+                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(active ? "#0F172A" : "#FFFFFF")),
+                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(active ? "#FFFFFF" : "#475569")),
+                BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(active ? "#0F172A" : "#E2E8F0")),
+                BorderThickness = new Thickness(1),
+                Cursor = System.Windows.Input.Cursors.Hand
+            };
+            string captured = key;
+            btn.Click += (_, _) =>
+            {
+                _activeFilter = captured;
+                RefreshList();
+            };
+            FilterPanel.Children.Add(btn);
+        }
+    }
+
+    private Border BuildNoteCard(NoteDocument note)
+    {
+        var card = new Border
+        {
+            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(note.HasExternalUpdate ? "#FBFDFF" : "#FFFFFF")),
+            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(note.HasExternalUpdate ? "#BFDBFE" : "#E2E8F0")),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 0, 0, 9),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+
+        var stack = new StackPanel();
+
+        // Row 1: Title + Unread/Overdue Badges + Inline Status Switcher Pill
+        var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
+
+        var (fg, bg, border, _) = note.Status.ToBadgePalette();
+        var statusBtn = new WpfButton
+        {
+            Content = $"{note.Status.ToDisplayName()} ▾",
+            FontSize = 11,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(fg)),
+            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(bg)),
+            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(border)),
+            BorderThickness = new Thickness(1),
+            Padding = new Thickness(8, 2, 8, 2),
+            Cursor = System.Windows.Input.Cursors.Hand
+        };
+        DockPanel.SetDock(statusBtn, Dock.Right);
+        string noteId = note.Id;
+        statusBtn.Click += (s, ev) =>
+        {
+            ev.Handled = true;
+            var menu = new WpfContextMenu();
+            foreach (var st in NoteStatusCodec.All)
+            {
+                var mi = new WpfMenuItem { Header = st.ToDisplayName() };
+                var targetStatus = st;
+                mi.Click += (_, _) => _controller.UpdateStatusQuick(noteId, targetStatus);
+                menu.Items.Add(mi);
+            }
+            menu.PlacementTarget = statusBtn;
+            menu.IsOpen = true;
+        };
+        topRow.Children.Add(statusBtn);
+
+        var titleGroup = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        titleGroup.Children.Add(new TextBlock
+        {
+            Text = note.Title,
+            FontSize = 13.5,
+            FontWeight = FontWeights.Bold,
+            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#0F172A")),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+
+        if (note.HasExternalUpdate)
+        {
+            titleGroup.Children.Add(new Border
+            {
+                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#EFF6FF")),
+                CornerRadius = new CornerRadius(9),
+                Padding = new Thickness(7, 1, 7, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                Child = new TextBlock
+                {
+                    Text = "● 外部已更新",
+                    Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#1D4ED8")),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold
+                }
+            });
+        }
+
+        if (note.RemindAt.HasValue && note.RemindAt.Value <= DateTimeOffset.Now)
+        {
+            titleGroup.Children.Add(new Border
+            {
+                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#FEE2E2")),
+                BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#FECACA")),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(5),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(8, 0, 0, 0),
+                Child = new TextBlock
+                {
+                    Text = "提醒已到期",
+                    Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#B91C1C")),
+                    FontSize = 10.5,
+                    FontWeight = FontWeights.SemiBold
+                }
+            });
+        }
+
+        topRow.Children.Add(titleGroup);
+        stack.Children.Add(topRow);
+
+        // Row 2: Next Action (or first snippet of body for drafts)
+        string preview = !string.IsNullOrWhiteSpace(note.NextAction)
+            ? $"下一步：{note.NextAction}"
+            : FirstLineSnippet(note.Body);
+
+        if (!string.IsNullOrWhiteSpace(preview))
+        {
+            stack.Children.Add(new TextBlock
+            {
+                Text = preview,
+                FontSize = 12.5,
+                Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#1E293B")),
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 0, 0, 5)
+            });
+        }
+
+        // Row 3: Meta footer (Project/Draft + BlockedBy + Remind/Updated)
+        var metaRow = new DockPanel();
+        string rightMeta = note.RemindAt.HasValue
+            ? $"⏰ {note.RemindAt.Value:MM-dd HH:mm}"
+            : $"更新于 {note.UpdatedAt:MM-dd HH:mm}";
+
+        var rightTb = new TextBlock
+        {
+            Text = rightMeta,
+            FontSize = 11,
+            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#64748B"))
+        };
+        DockPanel.SetDock(rightTb, Dock.Right);
+        metaRow.Children.Add(rightTb);
+
+        string projName = note.IsDraft
+            ? "草稿"
+            : (_controller.Config.Projects.FirstOrDefault(p => p.Id == note.Project)?.Name ?? note.Project!);
+
+        string leftMeta = string.IsNullOrWhiteSpace(note.BlockedBy)
+            ? projName
+            : $"{projName} · 等待：{note.BlockedBy}";
+
+        metaRow.Children.Add(new TextBlock
+        {
+            Text = leftMeta,
+            FontSize = 11,
+            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#64748B")),
+            TextTrimming = TextTrimming.CharacterEllipsis
+        });
+
+        stack.Children.Add(metaRow);
+        card.Child = stack;
+
+        card.MouseLeftButtonUp += (_, _) =>
+        {
+            Hide();
+            _controller.OpenNote(noteId);
+        };
+
+        return card;
+    }
+
+    private static string FirstLineSnippet(string body)
+    {
+        if (string.IsNullOrWhiteSpace(body))
+            return "(空白便笺)";
+        var first = body.Replace("\r\n", "\n").Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
+        return first.Trim().TrimStart('#', '-', '*', ' ');
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshList();
+
+    private void NewDraftButton_Click(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        _controller.CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
+    }
+
+    private void NewCheckpointButton_Click(object sender, RoutedEventArgs e)
+    {
+        Hide();
+        var defaultProj = _controller.Config.Projects.FirstOrDefault(p => !p.Archived)?.Id;
+        _controller.CreateAndOpenNote(projectId: defaultProj, withCheckpointSkeleton: true);
+    }
+
+    private void TopBar_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not System.Windows.Controls.TextBox)
+            DragMove();
+    }
+
+    private void CloseButton_Click(object sender, RoutedEventArgs e) => Hide();
+
+    private void OpenWorkspaceButton_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkspaceInExplorer();
+
+    private void Window_KeyDown(object sender, WpfKeyEventArgs e)
+    {
+        if (e.Key == Key.Escape)
+        {
+            e.Handled = true;
+            Hide();
+        }
+    }
+}

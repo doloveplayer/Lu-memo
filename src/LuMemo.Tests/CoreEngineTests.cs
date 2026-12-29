@@ -1,0 +1,163 @@
+using LuMemo.Core.Markdown;
+using LuMemo.Core.Models;
+using LuMemo.Core.Storage;
+using Xunit;
+
+namespace LuMemo.Tests;
+
+public sealed class CoreEngineTests : IDisposable
+{
+    private readonly string _tempDir;
+
+    public CoreEngineTests()
+    {
+        _tempDir = Path.Combine(Path.GetTempPath(), $"lumemo-tests-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    [Fact]
+    public void FrontMatterCodec_PreservesUnknownFieldsAndComments()
+    {
+        const string original = """
+---
+schema_version: 1
+id: sample-note
+# custom agent comment
+project: engineering
+custom_agent_tag: "keep-me-intact"
+title: 原标题
+status: in_progress
+assignee: null
+updated_at: "2026-12-29T09:00:00+08:00"
+next_action: "下一步测试"
+blocked_by: null
+remind_at: null
+source: manual
+extra_nested:
+  key1: val1
+  key2: val2
+---
+
+## 正文
+保留原始内容。
+""";
+
+        var doc = FrontMatterCodec.Parse(original, Path.Combine(_tempDir, "sample-note.md"));
+        doc.Status = NoteStatus.WaitingReview;
+        doc.NextAction = "评审后合并";
+
+        var serialized = FrontMatterCodec.Serialize(doc);
+
+        Assert.Contains("# custom agent comment", serialized);
+        Assert.Contains("custom_agent_tag: \"keep-me-intact\"", serialized);
+        Assert.Contains("extra_nested:", serialized);
+        Assert.Contains("  key2: val2", serialized);
+        Assert.Contains("status: waiting_review", serialized);
+        Assert.Contains("next_action: \"评审后合并\"", serialized);
+        Assert.Contains("## 正文", serialized);
+    }
+
+    [Fact]
+    public void TodoMarkdownHelper_TogglesInPlaceWithoutReordering()
+    {
+        const string body = "## 待办\n- [ ] 第一项\n- [ ] 第二项\n- [ ] 第三项";
+        var todos = TodoMarkdownHelper.ExtractTodos(body);
+        Assert.Equal(3, todos.Count);
+
+        var updated = TodoMarkdownHelper.ToggleTodoInPlace(body, todos[1].LineIndex, true, new DateOnly(2026, 12, 29));
+        var lines = updated.Split('\n');
+
+        Assert.Equal("- [ ] 第一项", lines[1]);
+        Assert.Equal("- [x] 第二项 (2026-12-29)", lines[2]);
+        Assert.Equal("- [ ] 第三项", lines[3]);
+
+        var uncheckedBody = TodoMarkdownHelper.ToggleTodoInPlace(updated, todos[1].LineIndex, false);
+        Assert.Equal("- [ ] 第二项", uncheckedBody.Split('\n')[2]);
+    }
+
+    [Fact]
+    public void WorkspaceStore_MergesNonOverlappingExternalFrontMatterAndLocalBody()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var doc = store.CreateNote("接口重构", "engineering");
+        doc.Body = "初始正文";
+        store.SaveNote(doc);
+
+        // External Agent updates ONLY status on disk
+        var diskDoc = store.LoadNote(doc.FilePath)!;
+        diskDoc.Status = NoteStatus.WaitingReview;
+        diskDoc.Source = "agent:local";
+        File.WriteAllText(doc.FilePath, FrontMatterCodec.Serialize(diskDoc));
+
+        // User edits ONLY body in memory
+        doc.Body = "初始正文\n用户新增一行记录";
+        var outcome = store.SaveNote(doc);
+
+        Assert.Equal(SaveOutcomeKind.MergedAndSaved, outcome.Kind);
+        Assert.Equal(NoteStatus.WaitingReview, outcome.Document.Status);
+        Assert.Contains("用户新增一行记录", outcome.Document.Body);
+    }
+
+    [Fact]
+    public void WorkspaceStore_FreezesAutoSaveOnTrueBodyCollisionAndBacksUpOnResolve()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var doc = store.CreateNote("冲突测试", null); // Draft note (project: null)
+        Assert.True(doc.IsDraft);
+        doc.Body = "基线版本";
+        store.SaveNote(doc);
+
+        // External editor changes body
+        var diskDoc = store.LoadNote(doc.FilePath)!;
+        diskDoc.Body = "外部编辑器改写的正文";
+        File.WriteAllText(doc.FilePath, FrontMatterCodec.Serialize(diskDoc));
+
+        // Local user also changes body
+        doc.Body = "用户本地改写的正文";
+        var outcome = store.SaveNote(doc);
+
+        Assert.Equal(SaveOutcomeKind.ConflictFrozen, outcome.Kind);
+        Assert.True(doc.IsConflictFrozen);
+        // Disk must NOT be overwritten while frozen
+        Assert.Contains("外部编辑器改写的正文", File.ReadAllText(doc.FilePath));
+
+        // Resolve by keeping local -> external copy backed up to recovery/
+        store.ResolveConflictKeepLocal(doc);
+        Assert.False(doc.IsConflictFrozen);
+        Assert.Contains("用户本地改写的正文", File.ReadAllText(doc.FilePath));
+        Assert.NotEmpty(Directory.GetFiles(store.Paths.RecoveryDirectory, "*conflict-external*.md"));
+    }
+
+    [Fact]
+    public void WorkspaceStore_ScaleTest_100Notes1000TodosSearchAndOrphanCleanup()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        for (int i = 0; i < 100; i++)
+        {
+            var note = store.CreateNote($"Task {i:D3}", i % 4 == 0 ? null : "engineering");
+            note.NextAction = i == 57 ? "特殊验收关键字" : $"推进步骤 {i}";
+            note.Body = string.Join("\n", Enumerable.Range(1, 10).Select(t => $"- [ ] Todo {i}-{t}"));
+            store.SaveNote(note, updateTimestamp: false);
+        }
+
+        var loaded = store.LoadAllActiveNotes();
+        Assert.Equal(100, loaded.Count);
+        Assert.Equal(1000, loaded.Sum(n => n.ExtractTodos().Count));
+
+        var matches = store.Search(loaded, "特殊验收关键字");
+        Assert.Single(matches);
+        Assert.Equal("Task 057", matches[0].Title);
+
+        // Save an orphan asset and verify cleanup moves it to recovery/
+        var rel = store.SaveImageBytes([137, 80, 78, 71, 13, 10, 26, 10]);
+        Assert.StartsWith("../assets/", rel);
+        int cleaned = store.CleanupUnreferencedAssetsToRecovery();
+        Assert.Equal(1, cleaned);
+        Assert.NotEmpty(Directory.GetFiles(store.Paths.RecoveryDirectory, "orphan-*"));
+    }
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_tempDir, recursive: true); } catch { }
+    }
+}

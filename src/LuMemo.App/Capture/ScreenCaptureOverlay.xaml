@@ -1,0 +1,78 @@
+<Window x:Class="LuMemo.App.Capture.ScreenCaptureOverlay"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ResizeMode="NoResize"
+        Cursor="Cross"
+        KeyDown="Window_KeyDown">
+    <Grid x:Name="RootGrid"
+          MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
+          MouseMove="RootGrid_MouseMove"
+          MouseLeftButtonUp="RootGrid_MouseLeftButtonUp"
+          MouseRightButtonUp="RootGrid_MouseRightButtonUp">
+        <!-- Frozen desktop snapshot so capture is instant and tear-free -->
+        <Image x:Name="FrozenScreenImage" Stretch="Fill" />
+
+        <!-- Darkened dim mask with dynamic bright cutout for the selection rectangle -->
+        <Path x:Name="DimMaskPath" Fill="#7A0F172A" IsHitTestVisible="False" />
+
+        <!-- Selection frame + live dimensions + floating HUD -->
+        <Canvas x:Name="OverlayCanvas" IsHitTestVisible="True">
+            <Border x:Name="SelectionBorder"
+                    Visibility="Collapsed"
+                    BorderBrush="#38BDF8"
+                    BorderThickness="2"
+                    Background="Transparent"
+                    IsHitTestVisible="False" />
+
+            <Border x:Name="DimensionBadge"
+                    Visibility="Collapsed"
+                    Background="#DD0F172A"
+                    CornerRadius="4"
+                    Padding="7,3"
+                    IsHitTestVisible="False">
+                <TextBlock x:Name="DimensionText"
+                           Foreground="#E0F2FE"
+                           FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                           FontSize="11.5" />
+            </Border>
+
+            <!-- Top-center status HUD (always visible during continuous capture) -->
+            <Border x:Name="TopHud"
+                    Background="#F8FFFFFF"
+                    BorderBrush="#94A3B8"
+                    BorderThickness="1"
+                    CornerRadius="10"
+                    Padding="12,7">
+                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Background="#EFF6FF" CornerRadius="6" Padding="8,3" Margin="0,0,10,0">
+                        <TextBlock x:Name="CaptureCountText"
+                                   Text="连续截图模式 · 拖选区域自动存图入笺 (已存 0 张)"
+                                   Foreground="#1D4ED8"
+                                   FontWeight="SemiBold"
+                                   FontSize="12" />
+                    </Border>
+                    <TextBlock Text="继续拖选可连拍 · 右键或 Esc 结束"
+                               Foreground="#64748B"
+                               VerticalAlignment="Center"
+                               FontSize="11.5"
+                               Margin="0,0,12,0" />
+                    <Button x:Name="FinishButton"
+                            Content="完成 (Esc)"
+                            Click="FinishButton_Click"
+                            Background="#2563EB"
+                            Foreground="White"
+                            BorderThickness="0"
+                            Padding="11,4"
+                            FontSize="12"
+                            FontWeight="SemiBold"
+                            Cursor="Hand" />
+                </StackPanel>
+            </Border>
+        </Canvas>
+    </Grid>
+</Window>
