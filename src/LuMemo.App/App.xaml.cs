@@ -16,6 +16,27 @@ public partial class App : Application
         // Avoid initializing heavy Direct3D9 GPU shader compiler DLLs (igc64/nvd3dumx)
         // for a minimalist 2D desktop sticky-note UI — dramatically cuts startup latency & RAM.
         RenderOptions.ProcessRenderMode = RenderMode.SoftwareOnly;
+
+        DispatcherUnhandledException += (_, args) =>
+        {
+            try
+            {
+                if (_controller != null)
+                {
+                    string logPath = Path.Combine(_controller.Store.Paths.RecoveryDirectory, "ui-error.log");
+                    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] {args.Exception}\n\n");
+                }
+            }
+            catch { }
+
+            MessageBox.Show(
+                $"界面操作遇到意外异常（已记录到 recovery/ui-error.log，您的笔记数据未受影响）：\n{args.Exception.Message}",
+                "Lu-memo",
+                MessageBoxButton.OK,
+                MessageBoxImage.Warning);
+            args.Handled = true;
+        };
+
         base.OnStartup(e);
 
         string? customWorkspace = null;

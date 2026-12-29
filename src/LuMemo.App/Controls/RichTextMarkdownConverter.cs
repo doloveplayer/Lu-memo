@@ -19,7 +19,29 @@ public static partial class RichTextMarkdownConverter
     public const double DefaultFontSize = 13.5;
     public const string DefaultColorHex = "#1E293B";
 
-    public sealed record InlineLinkTag(string Label, string Target, bool IsImageLink);
+    // Plain string Tag encoding ("img|<label>|<target>" or "link|<label>|<target>")
+    // MUST remain a plain System.String so WPF RichTextBox's XamlWriter undo serializer never throws!
+    private static string EncodeTag(string label, string target, bool isImageLink) =>
+        $"{(isImageLink ? "img" : "link")}|{label.Replace("|", " ")}|{target}";
+
+    private static bool TryDecodeTag(object? tagObj, out string label, out string target, out bool isImageLink)
+    {
+        label = "";
+        target = "";
+        isImageLink = false;
+        if (tagObj is not string s)
+            return false;
+
+        int first = s.IndexOf('|');
+        if (first <= 0) return false;
+        int second = s.IndexOf('|', first + 1);
+        if (second <= first) return false;
+
+        isImageLink = s[..first].Equals("img", StringComparison.Ordinal);
+        label = s[(first + 1)..second];
+        target = s[(second + 1)..];
+        return target.Length > 0;
+    }
 
     [GeneratedRegex(@"^(?<hashes>#{1,3})\s+(?<text>.+)$")]
     private static partial Regex HeadingRegex();
@@ -115,7 +137,7 @@ public static partial class RichTextMarkdownConverter
             Padding = new Thickness(6, 1, 6, 1),
             Margin = new Thickness(2, 0, 2, 0),
             Cursor = Cursors.Hand,
-            Tag = new InlineLinkTag(label, target, isImageLink),
+            Tag = EncodeTag(label, target, isImageLink),
             ToolTip = isImageLink ? $"点击用系统照片查看器打开 ({label})" : $"点击打开：{target}",
             Child = new TextBlock
             {
@@ -140,38 +162,48 @@ public static partial class RichTextMarkdownConverter
     }
 
     /// <summary>
-    /// Removes all inline image link chips pointing to the given relative asset path
-    /// so deleting an image from the gallery leaves zero stale tags in the text editor.
+    /// Recursively removes all inline image link chips pointing to the given relative asset path
+    /// (including chips nested inside formatting Spans) so deleting an image leaves zero stale tags.
     /// </summary>
     public static int RemoveInlineImageChips(FlowDocument doc, string relativePath)
     {
         int removed = 0;
         foreach (var block in doc.Blocks.ToList())
         {
-            if (block is not Paragraph para)
-                continue;
+            if (block is Paragraph para)
+                removed += RemoveChipsFromCollection(para.Inlines, relativePath);
+        }
+        return removed;
+    }
 
-            var toRemove = new List<Inline>();
-            foreach (var inline in para.Inlines)
+    private static int RemoveChipsFromCollection(InlineCollection inlines, string relativePath)
+    {
+        int removed = 0;
+        var toRemove = new List<Inline>();
+
+        foreach (var inline in inlines.ToList())
+        {
+            if (inline is InlineUIContainer container
+                && container.Child is FrameworkElement fe
+                && TryDecodeTag(fe.Tag, out _, out var target, out _)
+                && string.Equals(target, relativePath, StringComparison.OrdinalIgnoreCase))
             {
-                if (inline is InlineUIContainer container
-                    && container.Child is FrameworkElement fe
-                    && fe.Tag is InlineLinkTag tag
-                    && string.Equals(tag.Target, relativePath, StringComparison.OrdinalIgnoreCase))
-                {
-                    toRemove.Add(inline);
-                }
+                toRemove.Add(inline);
             }
-
-            foreach (var item in toRemove)
+            else if (inline is Span span)
             {
-                // Clean up a single trailing space inserted right after the chip if present
-                if (item.NextInline is Run nextRun && nextRun.Text == " ")
-                    para.Inlines.Remove(nextRun);
-                para.Inlines.Remove(item);
-                removed++;
+                removed += RemoveChipsFromCollection(span.Inlines, relativePath);
             }
         }
+
+        foreach (var item in toRemove)
+        {
+            if (item.NextInline is Run nextRun && nextRun.Text == " ")
+                inlines.Remove(nextRun);
+            inlines.Remove(item);
+            removed++;
+        }
+
         return removed;
     }
 
@@ -257,8 +289,9 @@ public static partial class RichTextMarkdownConverter
     {
         switch (inline)
         {
-            case InlineUIContainer container when container.Child is FrameworkElement fe && fe.Tag is InlineLinkTag tag:
-                sb.Append($"[{tag.Label}]({tag.Target})");
+            case InlineUIContainer container when container.Child is FrameworkElement fe
+                && TryDecodeTag(fe.Tag, out var label, out var target, out _):
+                sb.Append($"[{label}]({target})");
                 break;
 
             case Span span:
