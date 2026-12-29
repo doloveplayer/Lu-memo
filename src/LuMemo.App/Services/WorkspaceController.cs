@@ -186,14 +186,54 @@ public sealed class WorkspaceController : IDisposable
         return outcome;
     }
 
-    public NoteDocument UpdateStatusQuick(string noteId, NoteStatus newStatus)
+    public NoteDocument UpdateStatusKeyQuick(string noteId, string statusKey)
     {
         var doc = FindNote(noteId) ?? throw new InvalidOperationException("Note not found");
-        doc.Status = newStatus;
+        doc.StatusKey = statusKey;
         var outcome = SaveNote(doc);
         if (_openWindows.TryGetValue(doc.Id, out var win))
             win.ReloadFromDocument(outcome.Document);
         return outcome.Document;
+    }
+
+    public CustomStatusConfig AddCustomStatus(string name, string colorHex)
+    {
+        string trimmed = name.Trim();
+        var existing = Config.CustomStatuses.FirstOrDefault(c =>
+            string.Equals(c.Name, trimmed, StringComparison.OrdinalIgnoreCase));
+
+        if (existing != null)
+        {
+            existing.Color = colorHex;
+            _store.SaveConfig();
+            RefreshAllStatusVisuals();
+            return existing;
+        }
+
+        var created = new CustomStatusConfig
+        {
+            Id = trimmed, // Keep human-readable stable key for Markdown Front Matter & Agent clarity
+            Name = trimmed,
+            Color = colorHex
+        };
+        Config.CustomStatuses.Add(created);
+        _store.SaveConfig();
+        RefreshAllStatusVisuals();
+        return created;
+    }
+
+    public void DeleteCustomStatus(string statusId)
+    {
+        Config.CustomStatuses.RemoveAll(c => string.Equals(c.Id, statusId, StringComparison.OrdinalIgnoreCase));
+        _store.SaveConfig();
+        RefreshAllStatusVisuals();
+    }
+
+    private void RefreshAllStatusVisuals()
+    {
+        foreach (var win in _openWindows.Values)
+            win.RefreshStatusPill();
+        RefreshDockAndOverview();
     }
 
     public void StartContinuousCapture(string? targetNoteId)

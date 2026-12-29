@@ -119,7 +119,7 @@ public static partial class RichTextMarkdownConverter
             ToolTip = isImageLink ? $"点击用系统照片查看器打开 ({label})" : $"点击打开：{target}",
             Child = new TextBlock
             {
-                Text = isImageLink ? $"🖼 {label}" : $"🔗 {label}",
+                Text = isImageLink ? label : $"🔗 {label}",
                 FontSize = 11.5,
                 FontWeight = FontWeights.SemiBold,
                 Foreground = BrushFromHex("#1D4ED8")
@@ -137,6 +137,42 @@ public static partial class RichTextMarkdownConverter
         {
             BaselineAlignment = BaselineAlignment.Center
         };
+    }
+
+    /// <summary>
+    /// Removes all inline image link chips pointing to the given relative asset path
+    /// so deleting an image from the gallery leaves zero stale tags in the text editor.
+    /// </summary>
+    public static int RemoveInlineImageChips(FlowDocument doc, string relativePath)
+    {
+        int removed = 0;
+        foreach (var block in doc.Blocks.ToList())
+        {
+            if (block is not Paragraph para)
+                continue;
+
+            var toRemove = new List<Inline>();
+            foreach (var inline in para.Inlines)
+            {
+                if (inline is InlineUIContainer container
+                    && container.Child is FrameworkElement fe
+                    && fe.Tag is InlineLinkTag tag
+                    && string.Equals(tag.Target, relativePath, StringComparison.OrdinalIgnoreCase))
+                {
+                    toRemove.Add(inline);
+                }
+            }
+
+            foreach (var item in toRemove)
+            {
+                // Clean up a single trailing space inserted right after the chip if present
+                if (item.NextInline is Run nextRun && nextRun.Text == " ")
+                    para.Inlines.Remove(nextRun);
+                para.Inlines.Remove(item);
+                removed++;
+            }
+        }
+        return removed;
     }
 
     private static void AppendParsedInlines(InlineCollection targetInlines, string text, Action<string> onOpenTarget)

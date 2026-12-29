@@ -2,6 +2,8 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Shapes;
+using LuMemo.App.Controls;
 using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using LuMemo.Core.Markdown;
@@ -137,15 +139,15 @@ public partial class OverviewWindow : Window
         // Row 1: Title + Unread/Overdue Badges + Inline Status Switcher Pill
         var topRow = new DockPanel { Margin = new Thickness(0, 0, 0, 5) };
 
-        var (fg, bg, border, _) = note.Status.ToBadgePalette();
+        var stInfo = NoteStatusCodec.Resolve(note.StatusKey, _controller.Config.CustomStatuses);
         var statusBtn = new WpfButton
         {
-            Content = $"{note.Status.ToDisplayName()} ▾",
+            Content = $"{stInfo.DisplayName} ▾",
             FontSize = 11,
             FontWeight = FontWeights.SemiBold,
-            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(fg)),
-            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(bg)),
-            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(border)),
+            Foreground = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(stInfo.ForegroundHex)),
+            Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(stInfo.BackgroundHex)),
+            BorderBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(stInfo.BorderHex)),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(8, 2, 8, 2),
             Cursor = System.Windows.Input.Cursors.Hand
@@ -158,11 +160,33 @@ public partial class OverviewWindow : Window
             var menu = new WpfContextMenu();
             foreach (var st in NoteStatusCodec.All)
             {
-                var mi = new WpfMenuItem { Header = st.ToDisplayName() };
-                var targetStatus = st;
-                mi.Click += (_, _) => _controller.UpdateStatusQuick(noteId, targetStatus);
+                var (_, _, _, dotHex) = st.ToBadgePalette();
+                var mi = BuildStatusMenuItem(st.ToDisplayName(), dotHex);
+                string wire = st.ToWireValue();
+                mi.Click += (_, _) => _controller.UpdateStatusKeyQuick(noteId, wire);
                 menu.Items.Add(mi);
             }
+            if (_controller.Config.CustomStatuses.Count > 0)
+            {
+                menu.Items.Add(new Separator());
+                foreach (var c in _controller.Config.CustomStatuses)
+                {
+                    var mi = BuildStatusMenuItem(c.Name, c.Color);
+                    string key = c.Id;
+                    mi.Click += (_, _) => _controller.UpdateStatusKeyQuick(noteId, key);
+                    menu.Items.Add(mi);
+                }
+            }
+            menu.Items.Add(new Separator());
+            var addCustom = new WpfMenuItem { Header = "+ 自定义状态与颜色..." };
+            addCustom.Click += (_, _) =>
+            {
+                var dlg = new CustomStatusDialog(_controller) { Owner = this };
+                if (dlg.ShowDialog() == true && dlg.CreatedStatus != null)
+                    _controller.UpdateStatusKeyQuick(noteId, dlg.CreatedStatus.Id);
+            };
+            menu.Items.Add(addCustom);
+
             menu.PlacementTarget = statusBtn;
             menu.IsOpen = true;
         };
@@ -283,6 +307,21 @@ public partial class OverviewWindow : Window
         return card;
     }
 
+    private static WpfMenuItem BuildStatusMenuItem(string label, string dotHex)
+    {
+        var sp = new StackPanel { Orientation = System.Windows.Controls.Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(new Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = RichTextMarkdownConverter.BrushFromHex(dotHex),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        sp.Children.Add(new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center });
+        return new WpfMenuItem { Header = sp };
+    }
+
     private static string FirstLineSnippet(string prose)
     {
         if (string.IsNullOrWhiteSpace(prose))
@@ -290,7 +329,7 @@ public partial class OverviewWindow : Window
         var first = prose.Replace("\r\n", "\n").Split('\n').FirstOrDefault(l => !string.IsNullOrWhiteSpace(l)) ?? "";
         // Strip basic Markdown/span syntax for clean human preview
         first = System.Text.RegularExpressions.Regex.Replace(first, @"<[^>]+>", "");
-        first = System.Text.RegularExpressions.Regex.Replace(first, @"\[([^\]]+)\]\([^)]+\)", "🖼 $1");
+        first = System.Text.RegularExpressions.Regex.Replace(first, @"\[([^\]]+)\]\([^)]+\)", "$1");
         return first.Replace("**", "").Replace("~~", "").Trim().TrimStart('#', '-', '*', ' ');
     }
 

@@ -90,7 +90,7 @@ public static class FrontMatterCodec
             ("id", EncodeScalar(doc.Id, forceQuote: false)),
             ("project", string.IsNullOrWhiteSpace(doc.Project) ? "null" : EncodeScalar(doc.Project, forceQuote: false)),
             ("title", EncodeScalar(doc.Title, forceQuote: false)),
-            ("status", doc.Status.ToWireValue()),
+            ("status", EncodeScalar(doc.StatusKey, forceQuote: false)),
             ("assignee", string.IsNullOrWhiteSpace(doc.Assignee) ? "null" : EncodeScalar(doc.Assignee, forceQuote: false)),
             ("updated_at", $"\"{doc.UpdatedAt:yyyy-MM-ddTHH:mm:sszzz}\""),
             ("next_action", string.IsNullOrWhiteSpace(doc.NextAction) ? "null" : EncodeScalar(doc.NextAction, forceQuote: true)),
@@ -169,7 +169,8 @@ public static class FrontMatterCodec
                         doc.Title = value;
                     break;
                 case "status":
-                    doc.Status = NoteStatusCodec.ParseOrDefault(value);
+                    if (!string.IsNullOrWhiteSpace(value))
+                        doc.StatusKey = value;
                     break;
                 case "assignee":
                     doc.Assignee = string.IsNullOrWhiteSpace(value) ? null : value;

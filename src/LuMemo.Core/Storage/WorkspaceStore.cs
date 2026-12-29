@@ -325,12 +325,16 @@ public sealed class WorkspaceStore : IDisposable
         {
             var terms = query.Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
             seq = seq.Where(n => terms.All(t =>
-                ContainsIgnoreCase(n.Title, t)
-                || ContainsIgnoreCase(n.NextAction, t)
-                || ContainsIgnoreCase(n.BlockedBy, t)
-                || ContainsIgnoreCase(n.Project, t)
-                || ContainsIgnoreCase(n.Status.ToDisplayName(), t)
-                || ContainsIgnoreCase(n.Body, t)));
+            {
+                var stInfo = NoteStatusCodec.Resolve(n.StatusKey, Config.CustomStatuses);
+                return ContainsIgnoreCase(n.Title, t)
+                    || ContainsIgnoreCase(n.NextAction, t)
+                    || ContainsIgnoreCase(n.BlockedBy, t)
+                    || ContainsIgnoreCase(n.Project, t)
+                    || ContainsIgnoreCase(stInfo.DisplayName, t)
+                    || ContainsIgnoreCase(n.StatusKey, t)
+                    || ContainsIgnoreCase(n.Body, t);
+            }));
         }
 
         return seq.OrderByDescending(n => n.UpdatedAt).ToList();
@@ -468,7 +472,7 @@ public sealed class WorkspaceStore : IDisposable
         // Check each scalar front-matter field for simultaneous conflicting edits.
         if (!TryMergeField(baseDoc.Project, localDoc.Project, diskDoc.Project, out var project)) return false;
         if (!TryMergeField(baseDoc.Title, localDoc.Title, diskDoc.Title, out var title)) return false;
-        if (!TryMergeField(baseDoc.Status, localDoc.Status, diskDoc.Status, out var status)) return false;
+        if (!TryMergeField(baseDoc.StatusKey, localDoc.StatusKey, diskDoc.StatusKey, out var statusKey)) return false;
         if (!TryMergeField(baseDoc.Assignee, localDoc.Assignee, diskDoc.Assignee, out var assignee)) return false;
         if (!TryMergeField(baseDoc.NextAction, localDoc.NextAction, diskDoc.NextAction, out var nextAction)) return false;
         if (!TryMergeField(baseDoc.BlockedBy, localDoc.BlockedBy, diskDoc.BlockedBy, out var blockedBy)) return false;
@@ -477,7 +481,7 @@ public sealed class WorkspaceStore : IDisposable
         // Clean merge succeeded: preserve disk's raw front-matter lines (in case external added unknown fields).
         diskDoc.Project = project;
         diskDoc.Title = title ?? diskDoc.Title;
-        diskDoc.Status = status;
+        diskDoc.StatusKey = statusKey;
         diskDoc.Assignee = assignee;
         diskDoc.NextAction = nextAction;
         diskDoc.BlockedBy = blockedBy;

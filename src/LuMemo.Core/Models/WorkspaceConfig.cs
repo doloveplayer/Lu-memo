@@ -30,6 +30,9 @@ public sealed class WorkspaceConfig
         new ProjectConfig { Id = "operations", Name = "运维", Color = "#10B981", Order = 3 }
     ];
 
+    [JsonPropertyName("custom_statuses")]
+    public List<CustomStatusConfig> CustomStatuses { get; set; } = [];
+
     [JsonPropertyName("last_active_note_id")]
     public string? LastActiveNoteId { get; set; }
 

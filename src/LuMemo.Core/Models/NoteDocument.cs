@@ -8,7 +8,22 @@ public sealed class NoteDocument
     public string Id { get; set; } = "";
     public string? Project { get; set; }
     public string Title { get; set; } = "未命名便笺";
-    public NoteStatus Status { get; set; } = NoteStatus.InProgress;
+
+    private string _statusKey = "in_progress";
+
+    /// <summary>Raw status identifier stored in YAML Front Matter (supports 6 built-in keys + any custom status).</summary>
+    public string StatusKey
+    {
+        get => _statusKey;
+        set => _statusKey = string.IsNullOrWhiteSpace(value) ? "in_progress" : value.Trim();
+    }
+
+    /// <summary>Typed built-in status helper (setting updates StatusKey automatically).</summary>
+    public NoteStatus Status
+    {
+        get => NoteStatusCodec.ParseOrDefault(_statusKey);
+        set => _statusKey = value.ToWireValue();
+    }
     public string? Assignee { get; set; }
     public DateTimeOffset UpdatedAt { get; set; } = DateTimeOffset.Now;
     public string? NextAction { get; set; }

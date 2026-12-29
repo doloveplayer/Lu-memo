@@ -175,27 +175,29 @@ public partial class StickyNoteWindow : Window
         Close();
     }
 
+    public void RefreshStatusPill() => UpdateStatusVisual();
+
     private void UpdateStatusVisual()
     {
-        var (fg, bg, border, dot) = _doc.Status.ToBadgePalette();
+        var st = NoteStatusCodec.Resolve(_doc.StatusKey, _controller.Config.CustomStatuses);
         var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         sp.Children.Add(new Ellipse
         {
             Width = 7,
             Height = 7,
-            Fill = RichTextMarkdownConverter.BrushFromHex(dot),
+            Fill = RichTextMarkdownConverter.BrushFromHex(st.DotHex),
             Margin = new Thickness(0, 0, 5, 0),
             VerticalAlignment = VerticalAlignment.Center
         });
         sp.Children.Add(new TextBlock
         {
-            Text = _doc.Status.ToDisplayName(),
-            Foreground = RichTextMarkdownConverter.BrushFromHex(fg),
+            Text = st.DisplayName,
+            Foreground = RichTextMarkdownConverter.BrushFromHex(st.ForegroundHex),
             VerticalAlignment = VerticalAlignment.Center
         });
         StatusPillButton.Content = sp;
-        StatusPillButton.Background = RichTextMarkdownConverter.BrushFromHex(bg);
-        StatusPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(border);
+        StatusPillButton.Background = RichTextMarkdownConverter.BrushFromHex(st.BackgroundHex);
+        StatusPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(st.BorderHex);
     }
 
     private void UpdateProjectVisual()
@@ -523,8 +525,9 @@ public partial class StickyNoteWindow : Window
                     }
                 });
 
-                // Subtle remove button in top-right corner
+                // Subtle remove button in top-right corner (syncs both gallery & inline text pills!)
                 int capturedIndex = i;
+                string capturedRelPath = imgItem.RelativePath;
                 var removeBtn = new Button
                 {
                     Content = "×",
@@ -538,17 +541,23 @@ public partial class StickyNoteWindow : Window
                     BorderThickness = new Thickness(0),
                     FontSize = 11,
                     Cursor = Cursors.Hand,
-                    ToolTip = "从便笺移除此图引用（原图仍安全保留在 assets/）"
+                    ToolTip = "移除图片并同步清除正文内标签（原图保留在 assets/）"
                 };
                 removeBtn.Click += (_, e) =>
                 {
                     e.Handled = true;
-                    if (capturedIndex < _structured.Images.Count)
+                    _suppressEvents = true;
+                    try
                     {
-                        _structured.Images.RemoveAt(capturedIndex);
-                        RebuildImageGallery();
-                        ScheduleAutoSave();
+                        RichTextMarkdownConverter.RemoveInlineImageChips(ProseRichBox.Document, capturedRelPath);
                     }
+                    finally
+                    {
+                        _suppressEvents = false;
+                    }
+                    _structured.Images.RemoveAll(x => string.Equals(x.RelativePath, capturedRelPath, StringComparison.OrdinalIgnoreCase));
+                    RebuildImageGallery();
+                    ScheduleAutoSave();
                 };
                 container.Children.Add(removeBtn);
 
@@ -969,20 +978,74 @@ public partial class StickyNoteWindow : Window
     private void StatusPillButton_Click(object sender, RoutedEventArgs e)
     {
         var menu = new ContextMenu();
+
         foreach (var status in NoteStatusCodec.All)
         {
-            var mi = new MenuItem { Header = status.ToDisplayName() };
-            var captured = status;
+            var (_, _, _, dotHex) = status.ToBadgePalette();
+            var mi = BuildStatusMenuItem(status.ToDisplayName(), dotHex, isSelected: string.Equals(_doc.StatusKey, status.ToWireValue(), StringComparison.OrdinalIgnoreCase));
+            string wireKey = status.ToWireValue();
             mi.Click += (_, _) =>
             {
-                _doc.Status = captured;
+                _doc.StatusKey = wireKey;
                 UpdateStatusVisual();
                 ScheduleAutoSave();
             };
             menu.Items.Add(mi);
         }
+
+        if (_controller.Config.CustomStatuses.Count > 0)
+        {
+            menu.Items.Add(new Separator());
+            foreach (var custom in _controller.Config.CustomStatuses)
+            {
+                var mi = BuildStatusMenuItem(custom.Name, custom.Color, isSelected: string.Equals(_doc.StatusKey, custom.Id, StringComparison.OrdinalIgnoreCase));
+                string customKey = custom.Id;
+                mi.Click += (_, _) =>
+                {
+                    _doc.StatusKey = customKey;
+                    UpdateStatusVisual();
+                    ScheduleAutoSave();
+                };
+                menu.Items.Add(mi);
+            }
+        }
+
+        menu.Items.Add(new Separator());
+        var addCustomItem = new MenuItem { Header = "+ 自定义状态与颜色..." };
+        addCustomItem.Click += (_, _) =>
+        {
+            var dlg = new CustomStatusDialog(_controller) { Owner = this };
+            if (dlg.ShowDialog() == true && dlg.CreatedStatus != null)
+            {
+                _doc.StatusKey = dlg.CreatedStatus.Id;
+                UpdateStatusVisual();
+                ScheduleAutoSave();
+            }
+        };
+        menu.Items.Add(addCustomItem);
+
         menu.PlacementTarget = StatusPillButton;
         menu.IsOpen = true;
+    }
+
+    private static MenuItem BuildStatusMenuItem(string label, string dotHex, bool isSelected)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(new Ellipse
+        {
+            Width = 8,
+            Height = 8,
+            Fill = RichTextMarkdownConverter.BrushFromHex(dotHex),
+            Margin = new Thickness(0, 0, 8, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        sp.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontWeight = isSelected ? FontWeights.Bold : FontWeights.Normal,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        return new MenuItem { Header = sp };
     }
 
     private void ProjectPillButton_Click(object sender, RoutedEventArgs e)
@@ -1028,9 +1091,10 @@ public partial class StickyNoteWindow : Window
         var menu = new ContextMenu();
         foreach (var note in siblings)
         {
+            var stInfo = NoteStatusCodec.Resolve(note.StatusKey, _controller.Config.CustomStatuses);
             var mi = new MenuItem
             {
-                Header = $"{note.Title}  [{note.Status.ToDisplayName()}]",
+                Header = $"{note.Title}  [{stInfo.DisplayName}]",
                 FontWeight = note.Id == _doc.Id ? FontWeights.Bold : FontWeights.Normal
             };
             string targetId = note.Id;

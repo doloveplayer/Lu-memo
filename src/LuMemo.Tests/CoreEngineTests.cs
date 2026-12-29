@@ -196,6 +196,26 @@ extra_nested:
         Assert.Equal(parsed.Images.Count, reparsed.Images.Count);
     }
 
+    [Fact]
+    public void CustomStatus_PreservesWireKeyAndResolvesCustomColorPalette()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        store.Config.CustomStatuses.Add(new CustomStatusConfig { Id = "urgent-exp", Name = "紧急实验", Color = "#E11D48" });
+        store.SaveConfig();
+
+        var doc = store.CreateNote("压测排期", "research");
+        doc.StatusKey = "urgent-exp";
+        store.SaveNote(doc);
+
+        var reloaded = store.LoadNote(doc.FilePath)!;
+        Assert.Equal("urgent-exp", reloaded.StatusKey);
+
+        var resolved = NoteStatusCodec.Resolve(reloaded.StatusKey, store.Config.CustomStatuses);
+        Assert.False(resolved.IsBuiltIn);
+        Assert.Equal("紧急实验", resolved.DisplayName);
+        Assert.Equal("#E11D48", resolved.DotHex);
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }
