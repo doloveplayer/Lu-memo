@@ -4,14 +4,20 @@
   "theme": "system",
   "dock": {
     "edge": "right",
-    "auto_hide": true,
+    "offset_ratio": 0.5,
+    "draggable": true,
     "hover_preview": false,
+    "hover_delay_ms": 300,
     "steal_focus_on_hover": false
   },
   "hotkeys": {
     "toggle_dock": "Ctrl+Alt+Space",
-    "quick_note": "Ctrl+Alt+N",
-    "toggle_overview": "Ctrl+Alt+O"
+    "quick_draft": "Ctrl+Alt+N",
+    "toggle_overview": "Ctrl+Alt+O",
+    "capture_screenshot": "Ctrl+Alt+S"
+  },
+  "recovery": {
+    "retention_days": 30
   },
   "projects": [
     {
@@ -33,13 +39,6 @@
       "name": "Operations",
       "color": "#10B981",
       "order": 3,
-      "archived": false
-    },
-    {
-      "id": "inbox",
-      "name": "Inbox",
-      "color": "#64748B",
-      "order": 4,
       "archived": false
     }
   ]
