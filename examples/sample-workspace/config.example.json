@@ -14,7 +14,7 @@
     "toggle_dock": "Ctrl+Alt+Space",
     "quick_draft": "Ctrl+Alt+N",
     "toggle_overview": "Ctrl+Alt+O",
-    "capture_screenshot": "Ctrl+Alt+S"
+    "capture_screenshot": "Alt+Shift+A"
   },
   "recovery": {
     "retention_days": 30

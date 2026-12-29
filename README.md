@@ -56,7 +56,7 @@ dotnet publish src/LuMemo.App/LuMemo.App.csproj -c Release -r win-x64 --no-self-
 - `Ctrl + Alt + Space`：显示 / 隐藏屏幕边缘收纳条
 - `Ctrl + Alt + N`：新建快速自由草稿
 - `Ctrl + Alt + O`：打开多项目与草稿总览（即打即搜）
-- `Ctrl + Alt + S`：启动内置连续截图（拖选自动存入 `assets/` 并入笺，`Esc` 结束）
+- `Alt + Shift + A`：启动内置连续截图（拖选自动存入 `assets/` 并入笺，`Esc` 结束）
 
 ## 仓库结构
 

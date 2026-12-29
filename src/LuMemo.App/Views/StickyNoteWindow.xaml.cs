@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -41,7 +42,9 @@ public partial class StickyNoteWindow : Window
     private bool _isPinned;
     private bool _isFolded;
     private bool _collapseCompletedTodos;
+    private bool _isImagesCollapsed;
     private bool _isRawMode;
+    private readonly List<Image> _galleryImages = [];
     private double _expandedHeight = 560;
     private double _currentFontSize = RichTextMarkdownConverter.DefaultFontSize;
     private string _currentColorHex = "#2563EB";
@@ -153,7 +156,7 @@ public partial class StickyNoteWindow : Window
             FormatToolbar.Visibility = Visibility.Visible;
             BodyContainer.Visibility = Visibility.Visible;
             FooterBar.Visibility = Visibility.Visible;
-            ResizeMode = ResizeMode.CanResizeWithGrip;
+            ResizeMode = ResizeMode.CanResize;
             Height = _expandedHeight;
             FoldButton.Content = "—";
             FoldButton.ToolTip = "折叠为极简单行标题栏";
@@ -453,18 +456,60 @@ public partial class StickyNoteWindow : Window
 
     #endregion
 
-    #region Clean Divider & Pure Image Gallery
+    #region Clean Divider & Responsive Pure Image Gallery
+
+    private (double TargetWidth, double TargetHeight) ComputeResponsiveImageBounds()
+    {
+        double winW = ActualWidth > 0 ? ActualWidth : Width;
+        // Subtract window margins + ScrollViewer padding + scrollbar buffer
+        double available = Math.Max(220, winW - 62);
+        // 1 column when narrow, 2 columns at normal/wide width — scales smoothly with window width!
+        int columns = available >= 340 ? 2 : 1;
+        double gap = (columns - 1) * 10;
+        double itemW = Math.Max(140, (available - gap) / columns - 4);
+        double itemH = Math.Round(itemW * 0.72);
+        return (itemW, itemH);
+    }
+
+    private void UpdateGalleryImageSizes()
+    {
+        if (_galleryImages.Count == 0)
+            return;
+        var (w, h) = ComputeResponsiveImageBounds();
+        foreach (var img in _galleryImages)
+        {
+            img.Width = w;
+            img.MaxHeight = h;
+        }
+    }
+
+    private void UpdateToggleImagesButton(int imageCount)
+    {
+        if (imageCount <= 0)
+        {
+            ToggleImagesButton.Visibility = Visibility.Collapsed;
+            return;
+        }
+        ToggleImagesButton.Visibility = Visibility.Visible;
+        ToggleImagesButton.Content = _isImagesCollapsed ? $"▸ 图片({imageCount})" : $"▾ 图片({imageCount})";
+        ToggleImagesButton.Foreground = RichTextMarkdownConverter.BrushFromHex(_isImagesCollapsed ? "#1D4ED8" : "#334155");
+    }
 
     private void RebuildImageGallery()
     {
         GalleryWrapPanel.Children.Clear();
+        _galleryImages.Clear();
+
         if (_structured.Images.Count == 0)
         {
             ImageGallerySection.Visibility = Visibility.Collapsed;
+            UpdateToggleImagesButton(0);
             return;
         }
 
+        var (targetW, targetH) = ComputeResponsiveImageBounds();
         int shown = 0;
+
         for (int i = 0; i < _structured.Images.Count; i++)
         {
             var imgItem = _structured.Images[i];
@@ -474,15 +519,26 @@ public partial class StickyNoteWindow : Window
 
             try
             {
+                // Higher crisp decode width (760px) so images stay razor-sharp when enlarged by resizing window
                 var bmp = new BitmapImage();
                 bmp.BeginInit();
                 bmp.CacheOption = BitmapCacheOption.OnLoad;
-                bmp.DecodePixelWidth = 360;
+                bmp.DecodePixelWidth = 760;
                 bmp.UriSource = new Uri(fullPath);
                 bmp.EndInit();
                 bmp.Freeze();
 
                 var container = new Grid { Margin = new Thickness(0, 0, 8, 8) };
+
+                var imgControl = new Image
+                {
+                    Source = bmp,
+                    Width = targetW,
+                    MaxHeight = targetH,
+                    Stretch = Stretch.Uniform
+                };
+                RenderOptions.SetBitmapScalingMode(imgControl, BitmapScalingMode.HighQuality);
+                _galleryImages.Add(imgControl);
 
                 var imgBorder = new Border
                 {
@@ -493,13 +549,7 @@ public partial class StickyNoteWindow : Window
                     Background = RichTextMarkdownConverter.BrushFromHex("#F8FAFC"),
                     Cursor = Cursors.Hand,
                     ToolTip = $"{imgItem.Label} · 点击由 Windows 默认照片查看器打开",
-                    Child = new Image
-                    {
-                        Source = bmp,
-                        MaxWidth = 205,
-                        MaxHeight = 135,
-                        Stretch = Stretch.Uniform
-                    }
+                    Child = imgControl
                 };
 
                 string capturedFull = fullPath;
@@ -526,7 +576,6 @@ public partial class StickyNoteWindow : Window
                 });
 
                 // Subtle remove button in top-right corner (syncs both gallery & inline text pills!)
-                int capturedIndex = i;
                 string capturedRelPath = imgItem.RelativePath;
                 var removeBtn = new Button
                 {
@@ -580,7 +629,8 @@ public partial class StickyNoteWindow : Window
             }
         }
 
-        ImageGallerySection.Visibility = shown > 0 ? Visibility.Visible : Visibility.Collapsed;
+        UpdateToggleImagesButton(shown);
+        ImageGallerySection.Visibility = shown > 0 && !_isImagesCollapsed ? Visibility.Visible : Visibility.Collapsed;
     }
 
     #endregion
@@ -1124,6 +1174,55 @@ public partial class StickyNoteWindow : Window
     {
         _collapseCompletedTodos = !_collapseCompletedTodos;
         RebuildTodoChecklist();
+    }
+
+    private void ToggleImagesButton_Click(object sender, RoutedEventArgs e)
+    {
+        _isImagesCollapsed = !_isImagesCollapsed;
+        UpdateToggleImagesButton(_galleryImages.Count);
+        ImageGallerySection.Visibility = _galleryImages.Count > 0 && !_isImagesCollapsed
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private void Window_SizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (!_isFolded && e.WidthChanged)
+            UpdateGalleryImageSizes();
+    }
+
+    private void BottomLeftResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_isFolded) return;
+
+        double curW = double.IsNaN(Width) ? ActualWidth : Width;
+        double curH = double.IsNaN(Height) ? ActualHeight : Height;
+
+        double targetWidth = curW - e.HorizontalChange;
+        if (targetWidth >= MinWidth)
+        {
+            Left += e.HorizontalChange;
+            Width = targetWidth;
+        }
+        else
+        {
+            double delta = curW - MinWidth;
+            Left += delta;
+            Width = MinWidth;
+        }
+
+        Height = Math.Max(180, curH + e.VerticalChange);
+    }
+
+    private void BottomRightResizeThumb_DragDelta(object sender, DragDeltaEventArgs e)
+    {
+        if (_isFolded) return;
+
+        double curW = double.IsNaN(Width) ? ActualWidth : Width;
+        double curH = double.IsNaN(Height) ? ActualHeight : Height;
+
+        Width = Math.Max(MinWidth, curW + e.HorizontalChange);
+        Height = Math.Max(180, curH + e.VerticalChange);
     }
 
     private void FoldButton_Click(object sender, RoutedEventArgs e) => SetFolded(!_isFolded);

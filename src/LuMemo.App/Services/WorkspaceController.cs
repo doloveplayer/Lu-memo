@@ -78,6 +78,18 @@ public sealed class WorkspaceController : IDisposable
         _hotkeys.TryRegister(hk.CaptureScreenshot, () => StartContinuousCapture(targetNoteId: null));
     }
 
+    /// <summary>
+    /// Reserved customization interface for updating global hotkeys at runtime.
+    /// Returns any conflicting hotkey gestures that failed OS registration.
+    /// </summary>
+    public IReadOnlyList<string> UpdateHotkeys(HotkeyConfig updatedHotkeys)
+    {
+        Config.Hotkeys = updatedHotkeys;
+        _store.SaveConfig();
+        RegisterHotkeys();
+        return _hotkeys.Conflicts.ToList();
+    }
+
     public NoteDocument? FindNote(string id) => _notes.FirstOrDefault(n => n.Id.Equals(id, StringComparison.OrdinalIgnoreCase));
 
     public IReadOnlyList<NoteDocument> GetNotesForGroup(string? projectId)
