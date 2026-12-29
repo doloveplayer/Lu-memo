@@ -47,7 +47,6 @@ public sealed class WorkspaceController : IDisposable
         ThemeManager.Apply(_store.Config.Theme);
 
         EnsureStarterNotesIfEmpty();
-        _store.PruneExpiredRecoveryFiles();
 
         _notes.AddRange(_store.LoadAllActiveNotes());
         _store.ExternalFileChanged += OnExternalFileChanged;
@@ -120,8 +119,15 @@ public sealed class WorkspaceController : IDisposable
             }
         }
 
-        // Catch up any missed/due reminders once on startup, then arm exact next-due wait timer (0% idle polling)
-        WpfApplication.Current.Dispatcher.BeginInvoke(CheckAndDispatchDueReminders, DispatcherPriority.ApplicationIdle);
+        // Defer non-first-frame work (reminder catch-up + expired recovery pruning) until ApplicationIdle
+        WpfApplication.Current.Dispatcher.BeginInvoke(() =>
+        {
+            CheckAndDispatchDueReminders();
+            _ = Task.Run(() =>
+            {
+                try { _store.PruneExpiredRecoveryFiles(); } catch { }
+            });
+        }, DispatcherPriority.ApplicationIdle);
     }
 
     public void RegisterHotkeys()
@@ -219,12 +225,11 @@ public sealed class WorkspaceController : IDisposable
             toClose.FlushAndClose();
         }
 
-        var win = new StickyNoteWindow(this, doc, startPinned: startPinned);
-
         var inherited = sourceLayout ?? previousDrawerLayout;
+        NoteWindowLayout? targetLayout = null;
         if (Config.WindowLayouts.TryGetValue(doc.Id, out var savedLayout))
         {
-            var effectiveLayout = new NoteWindowLayout
+            targetLayout = new NoteWindowLayout
             {
                 Left = savedLayout.Left,
                 Top = savedLayout.Top,
@@ -238,24 +243,19 @@ public sealed class WorkspaceController : IDisposable
 
             if (inherited != null && !startPinned)
             {
-                // Preserve exact current window size (and position when swapping in drawer)
-                effectiveLayout.Width = inherited.Width;
-                effectiveLayout.Height = inherited.Height;
-                effectiveLayout.IsFolded = false;
+                targetLayout.Width = inherited.Width;
+                targetLayout.Height = inherited.Height;
+                targetLayout.IsFolded = false;
                 if (previousDrawerLayout != null && previousDrawerLayout.Left.HasValue && previousDrawerLayout.Top.HasValue)
                 {
-                    effectiveLayout.Left = previousDrawerLayout.Left;
-                    effectiveLayout.Top = previousDrawerLayout.Top;
+                    targetLayout.Left = previousDrawerLayout.Left;
+                    targetLayout.Top = previousDrawerLayout.Top;
                 }
             }
-
-            win.ApplySavedLayout(effectiveLayout);
-            if (!effectiveLayout.Left.HasValue || !effectiveLayout.Top.HasValue)
-                PositionNewNoteWindow(win);
         }
         else if (inherited != null && !startPinned)
         {
-            var freshLayout = new NoteWindowLayout
+            targetLayout = new NoteWindowLayout
             {
                 Left = previousDrawerLayout?.Left,
                 Top = previousDrawerLayout?.Top,
@@ -263,8 +263,13 @@ public sealed class WorkspaceController : IDisposable
                 Height = inherited.Height,
                 IsFolded = false
             };
-            win.ApplySavedLayout(freshLayout);
-            if (!freshLayout.Left.HasValue || !freshLayout.Top.HasValue)
+        }
+
+        var win = new StickyNoteWindow(this, doc, startPinned: startPinned, initialLayout: targetLayout);
+        if (targetLayout != null)
+        {
+            win.ApplySavedLayout(targetLayout);
+            if (!targetLayout.Left.HasValue || !targetLayout.Top.HasValue)
                 PositionNewNoteWindow(win);
         }
         else
@@ -628,6 +633,20 @@ public sealed class WorkspaceController : IDisposable
         }
     }
 
+    public NoteSnapshotInfo SaveNoteSnapshot(NoteDocument doc, string? label = null) =>
+        _store.CreateSnapshot(doc, label);
+
+    public NoteDocument RestoreNoteSnapshot(NoteDocument doc, string snapshotFullPath)
+    {
+        var restored = _store.RestoreSnapshot(doc, snapshotFullPath);
+        ReplaceNoteReference(doc.Id, restored);
+        if (_openWindows.TryGetValue(doc.Id, out var win))
+            win.ReloadFromDocument(restored);
+        RefreshDockAndOverview();
+        ScheduleNextReminderCheck();
+        return restored;
+    }
+
     public void OpenSettingsWindow()
     {
         var dlg = new SettingsWindow(this);
@@ -685,8 +704,9 @@ public sealed class WorkspaceController : IDisposable
 
             var overlay = new ScreenCaptureOverlay(pngBytes =>
             {
+                // PNG encoding & binary write run off UI thread; append to note document safely on UI dispatcher
                 string relPath = _store.SaveImageBytes(pngBytes);
-                AppendImageToNote(target, relPath);
+                WpfApplication.Current.Dispatcher.Invoke(() => AppendImageToNote(target, relPath));
                 return relPath;
             });
 
@@ -732,9 +752,9 @@ public sealed class WorkspaceController : IDisposable
             _overviewWindow.Closed += (_, _) => _overviewWindow = null;
         }
 
-        _overviewWindow.RefreshList();
         _overviewWindow.PositionNearDock(_dockWindow);
         _overviewWindow.Show();
+        _overviewWindow.EnsureFresh();
         _overviewWindow.Activate();
         _overviewWindow.FocusSearchBox();
     }
@@ -762,8 +782,7 @@ public sealed class WorkspaceController : IDisposable
     public void RefreshDockAndOverview()
     {
         _dockWindow?.RefreshTabs();
-        if (_overviewWindow is { IsVisible: true })
-            _overviewWindow.RefreshList();
+        _overviewWindow?.MarkDirtyOrRefresh();
     }
 
     public void DeleteNoteToRecovery(NoteDocument doc)

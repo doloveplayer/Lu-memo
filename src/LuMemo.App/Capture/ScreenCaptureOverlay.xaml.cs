@@ -42,10 +42,41 @@ public partial class ScreenCaptureOverlay : Window
         ("粗", 5.5, 24.0, 22)
     ];
 
+    private static readonly SolidColorBrush ToolActiveBg = FreezeBrush(Color.FromRgb(239, 246, 255));
+    private static readonly SolidColorBrush ToolActiveBorder = FreezeBrush(Color.FromRgb(147, 197, 253));
+    private static readonly SolidColorBrush ToolActiveFg = FreezeBrush(Color.FromRgb(29, 78, 216));
+    private static readonly SolidColorBrush ToolInactiveFg = FreezeBrush(Color.FromRgb(51, 65, 85));
+    private static readonly SolidColorBrush SwatchSelectedBorder = FreezeBrush(Color.FromRgb(37, 99, 235));
+    private static readonly SolidColorBrush WhiteSwatchOutline = FreezeBrush(Color.FromRgb(203, 213, 225));
+    private static readonly SolidColorBrush SizeDotInactive = FreezeBrush(Color.FromRgb(100, 116, 139));
+    private static readonly SolidColorBrush RapidOnBg = FreezeBrush(Color.FromRgb(254, 243, 199));
+    private static readonly SolidColorBrush RapidOnFg = FreezeBrush(Color.FromRgb(180, 83, 9));
+    private static readonly SolidColorBrush RapidOnBorder = FreezeBrush(Color.FromRgb(252, 211, 77));
+    private static readonly SolidColorBrush RapidOffBg = FreezeBrush(Color.FromRgb(248, 250, 252));
+    private static readonly SolidColorBrush RapidOffFg = FreezeBrush(Color.FromRgb(71, 85, 105));
+    private static readonly SolidColorBrush MosaicGuideFill = FreezeBrush(Color.FromArgb(65, 56, 189, 248));
+    private static readonly SolidColorBrush MosaicGuideStroke = FreezeBrush(Color.FromRgb(56, 189, 248));
+    private static readonly SolidColorBrush DarkTextInputBg = FreezeBrush(Color.FromArgb(190, 15, 23, 42));
+    private static readonly SolidColorBrush LightTextInputBg = FreezeBrush(Color.FromArgb(204, 255, 255, 255));
+    private static readonly SolidColorBrush[] PaletteBrushes = Palette.Select(p => FreezeBrush(p.Color)).ToArray();
+
+    private static SolidColorBrush FreezeBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
     private readonly Func<byte[], string> _onRegionCaptured;
     private readonly List<CaptureAnnotation> _annotations = [];
     private readonly List<(Canvas Layer, UIElement[] Visuals)> _annotationVisuals = [];
     private readonly Rectangle[] _resizeHandles;
+    private readonly List<Border> _swatchBorders = [];
+    private readonly List<(Button Btn, Ellipse Dot)> _sizeButtons = [];
+    private readonly RectangleGeometry _selectionClipGeometry = new();
+    private readonly object _saveQueueLock = new();
+    private Task _saveQueue = Task.CompletedTask;
+    private bool _isClosingAfterSave;
 
     private BitmapSource? _desktopSnapshot;
     private double _dpiScaleX = 1.0;
@@ -53,6 +84,7 @@ public partial class ScreenCaptureOverlay : Window
 
     private InteractionMode _mode = InteractionMode.None;
     private CaptureAnnotationTool _activeTool = CaptureAnnotationTool.None;
+    private int _activeColorIndex;
     private Color _activeColor = Palette[0].Color;
     private int _activeSizeIndex = 1; // Medium default
     private bool _rapidContinuousMode;
@@ -157,70 +189,88 @@ public partial class ScreenCaptureOverlay : Window
 
     private void BuildToolbarSwatchesAndSizes()
     {
-        ColorSwatchesPanel.Children.Clear();
-        foreach (var (name, color) in Palette)
+        if (_swatchBorders.Count == 0)
         {
-            bool selected = color == _activeColor;
-            var outer = new Border
+            ColorSwatchesPanel.Children.Clear();
+            for (int i = 0; i < Palette.Length; i++)
             {
-                Width = 20,
-                Height = 20,
-                CornerRadius = new CornerRadius(10),
-                BorderBrush = selected ? new SolidColorBrush(Color.FromRgb(37, 99, 235)) : Brushes.Transparent,
-                BorderThickness = new Thickness(selected ? 2 : 1),
-                Margin = new Thickness(1, 0, 1, 0),
-                Padding = new Thickness(2),
-                Cursor = Cursors.Hand,
-                ToolTip = $"颜色：{name}",
-                Child = new Ellipse
+                int idx = i;
+                var (name, color) = Palette[idx];
+                var outer = new Border
                 {
-                    Fill = new SolidColorBrush(color),
-                    Stroke = color == Colors.White ? new SolidColorBrush(Color.FromRgb(203, 213, 225)) : null,
-                    StrokeThickness = color == Colors.White ? 1 : 0
-                }
-            };
-            Color captured = color;
-            outer.MouseLeftButtonUp += (_, ev) =>
+                    Width = 20,
+                    Height = 20,
+                    CornerRadius = new CornerRadius(10),
+                    Margin = new Thickness(1, 0, 1, 0),
+                    Padding = new Thickness(2),
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"颜色：{name}",
+                    Child = new Ellipse
+                    {
+                        Fill = PaletteBrushes[idx],
+                        Stroke = color == Colors.White ? WhiteSwatchOutline : null,
+                        StrokeThickness = color == Colors.White ? 1 : 0
+                    }
+                };
+                outer.MouseLeftButtonUp += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    _activeColorIndex = idx;
+                    _activeColor = Palette[idx].Color;
+                    UpdateSwatchAndSizeSelectionVisuals();
+                    SyncInlineTextStyle();
+                };
+                _swatchBorders.Add(outer);
+                ColorSwatchesPanel.Children.Add(outer);
+            }
+
+            SizeButtonsPanel.Children.Clear();
+            for (int i = 0; i < SizePresets.Length; i++)
             {
-                ev.Handled = true;
-                _activeColor = captured;
-                BuildToolbarSwatchesAndSizes();
-                SyncInlineTextStyle();
-            };
-            ColorSwatchesPanel.Children.Add(outer);
+                int idx = i;
+                double dotDiam = idx == 0 ? 5 : (idx == 1 ? 8 : 11);
+                var dot = new Ellipse { Width = dotDiam, Height = dotDiam };
+                var btn = new Button
+                {
+                    Width = 24,
+                    Height = 26,
+                    Margin = new Thickness(1, 0, 1, 0),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"粗细 / 字号：{SizePresets[idx].Label}",
+                    Focusable = false,
+                    Content = dot
+                };
+                btn.Click += (_, _) =>
+                {
+                    _activeSizeIndex = idx;
+                    UpdateSwatchAndSizeSelectionVisuals();
+                    SyncInlineTextStyle();
+                };
+                _sizeButtons.Add((btn, dot));
+                SizeButtonsPanel.Children.Add(btn);
+            }
         }
 
-        SizeButtonsPanel.Children.Clear();
-        for (int i = 0; i < SizePresets.Length; i++)
+        UpdateSwatchAndSizeSelectionVisuals();
+    }
+
+    private void UpdateSwatchAndSizeSelectionVisuals()
+    {
+        for (int i = 0; i < _swatchBorders.Count; i++)
         {
-            int idx = i;
-            bool active = idx == _activeSizeIndex;
-            double dotDiam = idx == 0 ? 5 : (idx == 1 ? 8 : 11);
-            var btn = new Button
-            {
-                Width = 24,
-                Height = 26,
-                Margin = new Thickness(1, 0, 1, 0),
-                Background = active ? new SolidColorBrush(Color.FromRgb(239, 246, 255)) : Brushes.Transparent,
-                BorderBrush = active ? new SolidColorBrush(Color.FromRgb(147, 197, 253)) : Brushes.Transparent,
-                BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand,
-                ToolTip = $"粗细 / 字号：{SizePresets[idx].Label}",
-                Focusable = false,
-                Content = new Ellipse
-                {
-                    Width = dotDiam,
-                    Height = dotDiam,
-                    Fill = active ? new SolidColorBrush(Color.FromRgb(29, 78, 216)) : new SolidColorBrush(Color.FromRgb(100, 116, 139))
-                }
-            };
-            btn.Click += (_, _) =>
-            {
-                _activeSizeIndex = idx;
-                BuildToolbarSwatchesAndSizes();
-                SyncInlineTextStyle();
-            };
-            SizeButtonsPanel.Children.Add(btn);
+            bool selected = i == _activeColorIndex;
+            _swatchBorders[i].BorderBrush = selected ? SwatchSelectedBorder : Brushes.Transparent;
+            _swatchBorders[i].BorderThickness = new Thickness(selected ? 2 : 1);
+        }
+
+        for (int i = 0; i < _sizeButtons.Count; i++)
+        {
+            bool active = i == _activeSizeIndex;
+            var (btn, dot) = _sizeButtons[i];
+            btn.Background = active ? ToolActiveBg : Brushes.Transparent;
+            btn.BorderBrush = active ? ToolActiveBorder : Brushes.Transparent;
+            dot.Fill = active ? ToolActiveFg : SizeDotInactive;
         }
     }
 
@@ -242,9 +292,9 @@ public partial class ScreenCaptureOverlay : Window
 
     private static void ApplyToolBtnState(Button btn, bool active)
     {
-        btn.Background = active ? new SolidColorBrush(Color.FromRgb(239, 246, 255)) : Brushes.Transparent;
-        btn.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(147, 197, 253)) : Brushes.Transparent;
-        btn.Foreground = active ? new SolidColorBrush(Color.FromRgb(29, 78, 216)) : new SolidColorBrush(Color.FromRgb(51, 65, 85));
+        btn.Background = active ? ToolActiveBg : Brushes.Transparent;
+        btn.BorderBrush = active ? ToolActiveBorder : Brushes.Transparent;
+        btn.Foreground = active ? ToolActiveFg : ToolInactiveFg;
     }
 
     private void UpdateUndoButtonState()
@@ -276,15 +326,9 @@ public partial class ScreenCaptureOverlay : Window
             : $"截图与标注 · 拖选后可加框/箭头/马赛克/文字 (已存 {_capturedCount} 张)";
 
         RapidModeToggleBtn.Content = _rapidContinuousMode ? "⚡ 极速连拍: 开" : "⚡ 极速连拍: 关";
-        RapidModeToggleBtn.Background = _rapidContinuousMode
-            ? new SolidColorBrush(Color.FromRgb(254, 243, 199))
-            : new SolidColorBrush(Color.FromRgb(248, 250, 252));
-        RapidModeToggleBtn.Foreground = _rapidContinuousMode
-            ? new SolidColorBrush(Color.FromRgb(180, 83, 9))
-            : new SolidColorBrush(Color.FromRgb(71, 85, 105));
-        RapidModeToggleBtn.BorderBrush = _rapidContinuousMode
-            ? new SolidColorBrush(Color.FromRgb(252, 211, 77))
-            : new SolidColorBrush(Color.FromRgb(203, 213, 225));
+        RapidModeToggleBtn.Background = _rapidContinuousMode ? RapidOnBg : RapidOffBg;
+        RapidModeToggleBtn.Foreground = _rapidContinuousMode ? RapidOnFg : RapidOffFg;
+        RapidModeToggleBtn.BorderBrush = _rapidContinuousMode ? RapidOnBorder : WhiteSwatchOutline;
     }
 
     #endregion
@@ -522,7 +566,7 @@ public partial class ScreenCaptureOverlay : Window
             case CaptureAnnotationTool.Rectangle:
                 _liveRectShape = new Rectangle
                 {
-                    Stroke = new SolidColorBrush(_activeColor),
+                    Stroke = PaletteBrushes[_activeColorIndex],
                     StrokeThickness = preset.StrokeDip,
                     RadiusX = 2,
                     RadiusY = 2,
@@ -535,7 +579,7 @@ public partial class ScreenCaptureOverlay : Window
             case CaptureAnnotationTool.Arrow:
                 _liveArrowShape = new System.Windows.Shapes.Path
                 {
-                    Fill = new SolidColorBrush(_activeColor),
+                    Fill = PaletteBrushes[_activeColorIndex],
                     IsHitTestVisible = false
                 };
                 AnnotationCanvas.Children.Add(_liveArrowShape);
@@ -544,8 +588,8 @@ public partial class ScreenCaptureOverlay : Window
             case CaptureAnnotationTool.Mosaic:
                 _liveMosaicGuide = new Rectangle
                 {
-                    Fill = new SolidColorBrush(Color.FromArgb(65, 56, 189, 248)),
-                    Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
+                    Fill = MosaicGuideFill,
+                    Stroke = MosaicGuideStroke,
                     StrokeThickness = 1.2,
                     StrokeDashArray = [3, 2],
                     IsHitTestVisible = false
@@ -664,10 +708,10 @@ public partial class ScreenCaptureOverlay : Window
     {
         var preset = SizePresets[_activeSizeIndex];
         InlineTextBox.FontSize = preset.FontDip;
-        InlineTextBox.Foreground = new SolidColorBrush(_activeColor);
+        InlineTextBox.Foreground = PaletteBrushes[_activeColorIndex];
         InlineTextBox.Background = (_activeColor.R + _activeColor.G + _activeColor.B) > 540
-            ? new SolidColorBrush(Color.FromArgb(190, 15, 23, 42))
-            : new SolidColorBrush(Color.FromArgb(204, 255, 255, 255));
+            ? DarkTextInputBg
+            : LightTextInputBg;
     }
 
     private void CommitInlineTextIfOpen()
@@ -833,16 +877,20 @@ public partial class ScreenCaptureOverlay : Window
 
     #region Save, Copy, Undo & Reset
 
-    private void SaveCurrentSelection(bool closeAfterSave)
+    private async void SaveCurrentSelection(bool closeAfterSave)
     {
+        if (_isClosingAfterSave)
+            return;
+
         CommitInlineTextIfOpen();
         if (!_hasSelection || _desktopSnapshot == null || _selectionDip.Width < 8 || _selectionDip.Height < 8)
         {
             if (closeAfterSave)
-                Close();
+                await FinishAndCloseAsync();
             return;
         }
 
+        // RenderAnnotatedCrop produces a frozen BitmapSource so PNG encoding & atomic disk I/O run off the UI thread!
         var finalBitmap = CaptureAnnotationRenderer.RenderAnnotatedCrop(
             _desktopSnapshot,
             _selectionDip,
@@ -850,19 +898,53 @@ public partial class ScreenCaptureOverlay : Window
             _dpiScaleY,
             _annotations);
 
-        byte[] pngBytes = CaptureAnnotationRenderer.EncodePng(finalBitmap);
-        _onRegionCaptured(pngBytes);
-        _capturedCount++;
-        UpdateHudCaption();
-
         if (closeAfterSave)
         {
-            Close();
+            _isClosingAfterSave = true;
+            SaveFinishBtn.IsEnabled = false;
+            SaveContinueBtn.IsEnabled = false;
+            SaveFinishBtn.Content = "保存中...";
         }
         else
         {
+            // Immediately release the canvas for rapid continuous multi-capture with zero UI freeze!
             ClearSelectionAndAnnotations();
         }
+
+        Task queued;
+        lock (_saveQueueLock)
+        {
+            _saveQueue = _saveQueue.ContinueWith(_ =>
+            {
+                byte[] pngBytes = CaptureAnnotationRenderer.EncodePng(finalBitmap);
+                _onRegionCaptured(pngBytes);
+            }, TaskScheduler.Default);
+            queued = _saveQueue;
+        }
+
+        try
+        {
+            await queued;
+            _capturedCount++;
+            UpdateHudCaption();
+        }
+        finally
+        {
+            if (closeAfterSave)
+                Close();
+        }
+    }
+
+    private async Task FinishAndCloseAsync()
+    {
+        if (_isClosingAfterSave)
+            return;
+        _isClosingAfterSave = true;
+        FinishButton.IsEnabled = false;
+        Task pending;
+        lock (_saveQueueLock) { pending = _saveQueue; }
+        try { await pending; } catch { }
+        Close();
     }
 
     private void CopyCurrentSelectionToClipboard()
@@ -956,7 +1038,7 @@ public partial class ScreenCaptureOverlay : Window
             return;
         }
 
-        Close();
+        _ = FinishAndCloseAsync();
     }
 
     #endregion
@@ -972,10 +1054,13 @@ public partial class ScreenCaptureOverlay : Window
         SelectionBorder.Width = rect.Width;
         SelectionBorder.Height = rect.Height;
 
-        var clip = new RectangleGeometry(rect);
-        clip.Freeze();
-        MosaicCanvas.Clip = clip;
-        AnnotationCanvas.Clip = clip;
+        // Reuse single RectangleGeometry instance instead of allocating per mouse-move frame
+        _selectionClipGeometry.Rect = rect;
+        if (!ReferenceEquals(MosaicCanvas.Clip, _selectionClipGeometry))
+        {
+            MosaicCanvas.Clip = _selectionClipGeometry;
+            AnnotationCanvas.Clip = _selectionClipGeometry;
+        }
 
         int pxW = (int)Math.Round(rect.Width * _dpiScaleX);
         int pxH = (int)Math.Round(rect.Height * _dpiScaleY);
@@ -1151,7 +1236,7 @@ public partial class ScreenCaptureOverlay : Window
     private void SaveContinueBtn_Click(object sender, RoutedEventArgs e) => SaveCurrentSelection(closeAfterSave: false);
     private void SaveFinishBtn_Click(object sender, RoutedEventArgs e) => SaveCurrentSelection(closeAfterSave: true);
     private void CancelSelectionBtn_Click(object sender, RoutedEventArgs e) => ClearSelectionAndAnnotations();
-    private void FinishButton_Click(object sender, RoutedEventArgs e) => Close();
+    private void FinishButton_Click(object sender, RoutedEventArgs e) => _ = FinishAndCloseAsync();
 
     private void RapidModeToggleBtn_Click(object sender, RoutedEventArgs e)
     {
@@ -1212,7 +1297,7 @@ public partial class ScreenCaptureOverlay : Window
                 if (_hasSelection)
                     SaveCurrentSelection(closeAfterSave: true);
                 else
-                    Close();
+                    _ = FinishAndCloseAsync();
                 break;
 
             case Key.R when _hasSelection && !ctrl:

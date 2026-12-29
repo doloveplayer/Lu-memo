@@ -10,6 +10,25 @@
         Height="640"
         ResizeMode="CanResizeWithGrip"
         KeyDown="Window_KeyDown">
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis" />
+        <Style x:Key="FlatCardItemContainer" TargetType="ListBoxItem">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Margin" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="0" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <ContentPresenter />
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Border Margin="6"
             Background="{DynamicResource ShadowOuter}"
             CornerRadius="14"
@@ -95,10 +114,121 @@
                 <WrapPanel x:Name="FilterPanel" />
             </Border>
 
-            <!-- Cards List -->
-            <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="12,10">
-                <StackPanel x:Name="CardsPanel" />
-            </ScrollViewer>
+            <!-- Virtualized Cards List (handles 100+ notes smoothly with lazy on-demand context menus) -->
+            <Grid Grid.Row="2">
+                <ListBox x:Name="CardsListBox"
+                         Background="Transparent"
+                         BorderThickness="0"
+                         Padding="12,10,12,6"
+                         ItemContainerStyle="{StaticResource FlatCardItemContainer}"
+                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                         ScrollViewer.VerticalScrollBarVisibility="Auto"
+                         ScrollViewer.CanContentScroll="True"
+                         VirtualizingPanel.IsVirtualizing="True"
+                         VirtualizingPanel.VirtualizationMode="Recycling"
+                         VirtualizingPanel.ScrollUnit="Pixel">
+                    <ListBox.ItemTemplate>
+                        <DataTemplate>
+                            <Border Background="{Binding CardBg}"
+                                    BorderBrush="{Binding CardBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="10"
+                                    Padding="12,10"
+                                    Margin="0,0,0,9"
+                                    Cursor="Hand"
+                                    Tag="{Binding NoteId}"
+                                    ContextMenuOpening="Card_ContextMenuOpening"
+                                    MouseLeftButtonUp="Card_MouseLeftButtonUp">
+                                <Border.ContextMenu>
+                                    <ContextMenu />
+                                </Border.ContextMenu>
+                                <StackPanel>
+                                    <!-- Row 1: Title + Badges + Status Pill -->
+                                    <DockPanel Margin="0,0,0,5">
+                                        <Button DockPanel.Dock="Right"
+                                                Content="{Binding StatusPillText}"
+                                                FontSize="11"
+                                                FontWeight="SemiBold"
+                                                Foreground="{Binding StatusFg}"
+                                                Background="{Binding StatusBg}"
+                                                BorderBrush="{Binding StatusBorder}"
+                                                BorderThickness="1"
+                                                Padding="8,2"
+                                                Cursor="Hand"
+                                                Tag="{Binding NoteId}"
+                                                Click="StatusPill_Click" />
+
+                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding Title}"
+                                                       FontSize="13.5"
+                                                       FontWeight="Bold"
+                                                       Foreground="{DynamicResource TextPrimary}"
+                                                       VerticalAlignment="Center" />
+
+                                            <Border Visibility="{Binding HasExternalUpdate, Converter={StaticResource BoolToVis}}"
+                                                    Background="{DynamicResource AccentBg}"
+                                                    CornerRadius="9"
+                                                    Padding="7,1"
+                                                    Margin="8,0,0,0">
+                                                <TextBlock Text="● 外部已更新"
+                                                           Foreground="{DynamicResource AccentText}"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold" />
+                                            </Border>
+
+                                            <Border Visibility="{Binding IsOverdue, Converter={StaticResource BoolToVis}}"
+                                                    Background="#FEE2E2"
+                                                    BorderBrush="#FECACA"
+                                                    BorderThickness="1"
+                                                    CornerRadius="5"
+                                                    Padding="6,1"
+                                                    Margin="8,0,0,0"
+                                                    Cursor="Hand"
+                                                    Tag="{Binding NoteId}"
+                                                    ToolTip="点击快速推迟或完成此提醒"
+                                                    MouseLeftButtonUp="OverdueBadge_MouseLeftButtonUp">
+                                                <TextBlock Text="⏰ 已到期"
+                                                           Foreground="#B91C1C"
+                                                           FontSize="10.5"
+                                                           FontWeight="SemiBold" />
+                                            </Border>
+                                        </StackPanel>
+                                    </DockPanel>
+
+                                    <!-- Row 2: Smart Preview -->
+                                    <TextBlock Text="{Binding PreviewText}"
+                                               Visibility="{Binding HasPreview, Converter={StaticResource BoolToVis}}"
+                                               FontSize="12.5"
+                                               Foreground="{DynamicResource TextBody}"
+                                               TextTrimming="CharacterEllipsis"
+                                               Margin="0,0,0,5" />
+
+                                    <!-- Row 3: Meta Footer -->
+                                    <DockPanel>
+                                        <TextBlock DockPanel.Dock="Right"
+                                                   Text="{Binding RightMeta}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource TextMuted}" />
+                                        <TextBlock Text="{Binding LeftMeta}"
+                                                   FontSize="11"
+                                                   Foreground="{DynamicResource TextMuted}"
+                                                   TextTrimming="CharacterEllipsis" />
+                                    </DockPanel>
+                                </StackPanel>
+                            </Border>
+                        </DataTemplate>
+                    </ListBox.ItemTemplate>
+                </ListBox>
+
+                <TextBlock x:Name="EmptyStateText"
+                           Visibility="Collapsed"
+                           Text="没有匹配的便笺，可点击右上角「+ 草稿」或「+ 断点」新建。"
+                           Foreground="{DynamicResource TextSubtle}"
+                           FontSize="12.5"
+                           HorizontalAlignment="Center"
+                           VerticalAlignment="Top"
+                           Margin="0,56,0,0" />
+            </Grid>
 
             <!-- Footer Hints & Utilities -->
             <Border Grid.Row="3"

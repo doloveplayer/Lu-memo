@@ -22,14 +22,14 @@ jobs:
       - name: Restore and run unit tests
         run: dotnet test src/LuMemo.sln -c Release --verbosity normal
 
-      - name: Publish portable win-x64 (ReadyToRun)
-        run: >
-          dotnet publish src/LuMemo.App/LuMemo.App.csproj
-          -c Release
-          -r win-x64
-          --no-self-contained
-          -p:PublishReadyToRun=true
-          -o publish/LuMemo-portable-win-x64
+      - name: Publish portable win-x64 (Desktop + CLI, ReadyToRun)
+        shell: pwsh
+        run: |
+          dotnet publish src/LuMemo.App/LuMemo.App.csproj -c Release -r win-x64 --no-self-contained -p:PublishReadyToRun=true -o publish/app-win-x64
+          dotnet publish src/LuMemo.Cli/LuMemo.Cli.csproj -c Release -r win-x64 --no-self-contained -p:PublishReadyToRun=true -o publish/cli-win-x64
+          New-Item -ItemType Directory -Force -Path publish/LuMemo-portable-win-x64 | Out-Null
+          Copy-Item publish/app-win-x64/* publish/LuMemo-portable-win-x64/ -Force
+          Copy-Item publish/cli-win-x64/* publish/LuMemo-portable-win-x64/ -Force
 
       - name: Package portable zip
         shell: pwsh

@@ -204,7 +204,8 @@
 
                         <Border Width="1" Height="18" Background="#E2E8F0" Margin="5,0" />
 
-                        <Button Content="✓ 保存"
+                        <Button x:Name="SaveAnnotationsBtn"
+                                Content="✓ 保存"
                                 Click="SaveAnnotationsBtn_Click"
                                 Background="#2563EB"
                                 Foreground="White"

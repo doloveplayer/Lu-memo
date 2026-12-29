@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Text.Json;
+using LuMemo.Cli;
 using LuMemo.Core.Imaging;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
@@ -465,6 +467,149 @@ extra_nested:
         Assert.Equal(2, reparsed.Todos.Count);
         Assert.Contains("待办下方续写的新文字", reparsed.TrailingProseMarkdown);
         Assert.Single(reparsed.Images);
+    }
+
+    [Fact]
+    public void WorkspaceStore_SnapshotsCreateCapAndSafeRestoreBackupCurrent()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var doc = store.CreateNote("快照回溯测试", "engineering");
+        doc.Body = "版本 V1 初始内容";
+        store.SaveNote(doc);
+
+        var snapV1 = store.CreateSnapshot(doc, label: "v1-baseline", maxPerNoteOverride: 5);
+        Assert.Equal("v1-baseline", snapV1.Label);
+
+        // Create 7 more snapshots with rolling cap = 5 -> oldest beyond 5 are pruned
+        for (int i = 2; i <= 8; i++)
+        {
+            Thread.Sleep(5);
+            doc.Body = $"版本 V{i} 迭代内容";
+            store.SaveNote(doc);
+            store.CreateSnapshot(doc, label: $"v{i}", maxPerNoteOverride: 5);
+        }
+
+        var snaps = store.ListSnapshots(doc.Id);
+        Assert.Equal(5, snaps.Count);
+        Assert.Equal("v8", snaps[0].Label);
+
+        // Mutate current note, then restore v4 -> current content must be backed up in recovery/
+        doc.Body = "待回滚的误改内容";
+        store.SaveNote(doc);
+
+        var targetSnap = snaps.First(s => s.Label == "v4");
+        var restored = store.RestoreSnapshot(doc, targetSnap.FullPath);
+
+        Assert.Equal("版本 V4 迭代内容", restored.Body);
+        var backups = Directory.GetFiles(store.Paths.RecoveryDirectory, "*-before-restore-*.md");
+        Assert.Single(backups);
+        Assert.Contains("待回滚的误改内容", File.ReadAllText(backups[0]));
+    }
+
+    [Fact]
+    public void CliRunner_EndToEndJsonWorkflowCoversAllCommands()
+    {
+        string RunCli(params string[] cliArgs)
+        {
+            using var stdout = new StringWriter();
+            using var stderr = new StringWriter();
+            var fullArgs = cliArgs.Concat(["--workspace", _tempDir]).ToArray();
+            int code = CliRunner.Execute(fullArgs, stdout, stderr);
+            Assert.Equal(0, code);
+            return stdout.ToString();
+        }
+
+        // 1. Create note via CLI
+        var createJson = JsonDocument.Parse(RunCli(
+            "create", "--title", "自动化协作断点", "--project", "engineering",
+            "--status", "in_progress", "--next", "执行回归", "--body", "首行说明", "--source", "agent:executor"));
+        Assert.True(createJson.RootElement.GetProperty("ok").GetBoolean());
+        string id = createJson.RootElement.GetProperty("data").GetProperty("id").GetString()!;
+
+        // 2. Append todo & trailing line
+        var appendJson = JsonDocument.Parse(RunCli("append", id, "--todo", "复核基准数据", "--text", "补充结论行"));
+        Assert.Contains("复核基准数据", appendJson.RootElement.GetProperty("data").GetProperty("body").GetString()!);
+        Assert.Contains("补充结论行", appendJson.RootElement.GetProperty("data").GetProperty("trailing_prose").GetString()!);
+
+        // 3. Update status & remind
+        var statusJson = JsonDocument.Parse(RunCli("status", id, "waiting_review", "--next", "等待人工验收", "--source", "agent:reviewer"));
+        Assert.Equal("waiting_review", statusJson.RootElement.GetProperty("data").GetProperty("status").GetString());
+
+        var remindJson = JsonDocument.Parse(RunCli("remind", id, "--at", "1h", "--repeat", "daily", "--note", "提醒验收"));
+        Assert.Equal("提醒验收", remindJson.RootElement.GetProperty("data").GetProperty("remind_note").GetString());
+        Assert.Equal("daily", remindJson.RootElement.GetProperty("data").GetProperty("remind_repeat").GetString());
+
+        // 4. List & Search
+        var listJson = JsonDocument.Parse(RunCli("list", "--status", "waiting_review"));
+        Assert.Equal(1, listJson.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+
+        var searchJson = JsonDocument.Parse(RunCli("search", "提醒验收", "--filter", "review"));
+        Assert.Equal(1, searchJson.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+
+        // 5. Snapshot, list snapshots & restore
+        var snapJson = JsonDocument.Parse(RunCli("snapshot", id, "--label", "pre-archive"));
+        string snapFile = snapJson.RootElement.GetProperty("data").GetProperty("file_name").GetString()!;
+        var snapsList = JsonDocument.Parse(RunCli("snapshots", id));
+        Assert.Equal(1, snapsList.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+
+        RunCli("append", id, "--text", "临时试验行");
+        var restoredJson = JsonDocument.Parse(RunCli("restore-snapshot", id, snapFile));
+        Assert.DoesNotContain("临时试验行", restoredJson.RootElement.GetProperty("data").GetProperty("body").GetString()!);
+
+        // 6. Archive & Unarchive
+        RunCli("archive", id);
+        var activeAfterArchive = JsonDocument.Parse(RunCli("list"));
+        Assert.Equal(0, activeAfterArchive.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+        var archivedList = JsonDocument.Parse(RunCli("list", "--archived"));
+        Assert.Equal(1, archivedList.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+
+        RunCli("unarchive", id);
+        var activeAfterRestore = JsonDocument.Parse(RunCli("list"));
+        Assert.Equal(1, activeAfterRestore.RootElement.GetProperty("data").GetProperty("count").GetInt32());
+    }
+
+    [Fact]
+    public void CollaborationStress_AlternatingDesktopAndCliEditsPreserveUnknownYamlAndBlockCollisions()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        var doc = store.CreateNote("人机并发压测", "research");
+        // Inject unknown YAML field + comment as an external Agent might
+        string raw = File.ReadAllText(doc.FilePath).Replace(
+            "source: manual",
+            "source: manual\n# agent-managed metadata\nagent_session_id: \"sess-98765\"");
+        File.WriteAllText(doc.FilePath, raw);
+        doc = store.LoadNote(doc.FilePath)!;
+
+        // 10 rounds of non-overlapping CLI status update + Desktop body edit -> clean auto-merge & unknown YAML preserved
+        for (int i = 1; i <= 10; i++)
+        {
+            using var so = new StringWriter();
+            using var se = new StringWriter();
+            int rc = CliRunner.Execute(["status", doc.Id, i % 2 == 0 ? "waiting_review" : "in_progress", "--next", $"步骤 {i}", "--workspace", _tempDir], so, se);
+            Assert.Equal(0, rc);
+
+            doc.Body = $"桌面端第 {i} 轮正文更新";
+            var outcome = store.SaveNote(doc);
+            Assert.Equal(SaveOutcomeKind.MergedAndSaved, outcome.Kind);
+            doc = outcome.Document;
+        }
+
+        string diskAfterMerge = File.ReadAllText(doc.FilePath);
+        Assert.Contains("# agent-managed metadata", diskAfterMerge);
+        Assert.Contains("agent_session_id: \"sess-98765\"", diskAfterMerge);
+        Assert.Contains("桌面端第 10 轮正文更新", diskAfterMerge);
+
+        // True body collision -> CLI appends to body while Desktop also edits body -> must freeze without silent overwrite
+        using (var so = new StringWriter())
+        using (var se = new StringWriter())
+        {
+            Assert.Equal(0, CliRunner.Execute(["append", doc.Id, "--text", "外部 CLI 并发写入行", "--workspace", _tempDir], so, se));
+        }
+
+        doc.Body = "桌面端未保存的冲突改写";
+        var collision = store.SaveNote(doc);
+        Assert.Equal(SaveOutcomeKind.ConflictFrozen, collision.Kind);
+        Assert.Contains("外部 CLI 并发写入行", File.ReadAllText(doc.FilePath));
     }
 
     public void Dispose()

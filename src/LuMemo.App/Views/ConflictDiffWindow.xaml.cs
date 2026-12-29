@@ -2,7 +2,6 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using LuMemo.App.Controls;
 using LuMemo.App.Services;
 
 namespace LuMemo.App.Views;
@@ -14,93 +13,113 @@ public enum ConflictResolutionChoice
     UseExternal
 }
 
+public sealed class DiffLineVm
+{
+    public required string LineNumber { get; init; }
+    public required string Text { get; init; }
+    public required Brush Background { get; init; }
+}
+
+/// <summary>
+/// Virtualized side-by-side diff viewer computing aligned diffs off the UI thread.
+/// Supports both concurrent-conflict resolution and snapshot-vs-current comparison.
+/// </summary>
 public partial class ConflictDiffWindow : Window
 {
-    private bool _syncingScroll;
+    private static readonly SolidColorBrush DarkLocalDiffBg = FreezeHex("#3B2610");
+    private static readonly SolidColorBrush LightLocalDiffBg = FreezeHex("#FEF3C7");
+    private static readonly SolidColorBrush DarkExtDiffBg = FreezeHex("#133524");
+    private static readonly SolidColorBrush LightExtDiffBg = FreezeHex("#DCFCE7");
+    private static readonly SolidColorBrush DarkEmptyBg = FreezeHex("#1B2130");
+    private static readonly SolidColorBrush LightEmptyBg = FreezeHex("#F1F5F9");
 
-    public ConflictDiffWindow(string noteTitle, string localMarkdown, string externalMarkdown)
+    private ScrollViewer? _leftScrollViewer;
+    private ScrollViewer? _rightScrollViewer;
+    private bool _syncingScroll;
+    private bool _closed;
+
+    public ConflictDiffWindow(
+        string noteTitle,
+        string leftMarkdown,
+        string rightMarkdown,
+        string? dialogHeading = null,
+        string? leftColumnHeader = null,
+        string? rightColumnHeader = null,
+        string? keepLeftLabel = null,
+        string? useRightLabel = null,
+        string? footerHint = null,
+        bool showKeepLeftButton = true)
     {
         InitializeComponent();
 
-        TitleText.Text = $"⚠️ 冲突版本差异对比 — {noteTitle}";
-        RenderSideBySideDiff(localMarkdown, externalMarkdown);
+        TitleText.Text = dialogHeading ?? $"⚠️ 冲突版本差异对比 — {noteTitle}";
+        if (leftColumnHeader != null) LeftHeaderText.Text = leftColumnHeader;
+        if (rightColumnHeader != null) RightHeaderText.Text = rightColumnHeader;
+        if (keepLeftLabel != null) KeepLocalBtn.Content = keepLeftLabel;
+        if (useRightLabel != null) UseExternalBtn.Content = useRightLabel;
+        if (footerHint != null) FooterHintText.Text = footerHint;
+        if (!showKeepLeftButton) KeepLocalBtn.Visibility = Visibility.Collapsed;
+
+        Closed += (_, _) => _closed = true;
+        Loaded += (_, _) => BeginComputeDiffAsync(leftMarkdown, rightMarkdown);
     }
 
     public ConflictResolutionChoice Resolution { get; private set; } = ConflictResolutionChoice.Cancel;
 
-    private void RenderSideBySideDiff(string localText, string externalText)
+    private static SolidColorBrush FreezeHex(string hex)
     {
-        var leftLines = localText.Replace("\r\n", "\n").Split('\n');
-        var rightLines = externalText.Replace("\r\n", "\n").Split('\n');
-
-        var aligned = ComputeAlignedDiff(leftLines, rightLines);
-
-        int diffCount = aligned.Count(r => r.IsDifferent);
-        DiffSummaryText.Text = $"共 {aligned.Count} 行对齐视图，检测到 {diffCount} 处行级差异（高亮行）。";
-
-        bool dark = ThemeManager.IsDarkActive;
-        var localDiffBg = RichTextMarkdownConverter.BrushFromHex(dark ? "#3B2610" : "#FEF3C7");
-        var extDiffBg = RichTextMarkdownConverter.BrushFromHex(dark ? "#133524" : "#DCFCE7");
-        var emptyBg = RichTextMarkdownConverter.BrushFromHex(dark ? "#1B2130" : "#F1F5F9");
-        var monoFont = new FontFamily("Cascadia Code, Consolas, Microsoft YaHei UI");
-        var lineNumFg = ThemeManager.GetBrush("TextSubtle", "#94A3B8");
-        var textFg = ThemeManager.GetBrush("TextBody", "#1E293B");
-
-        foreach (var row in aligned)
-        {
-            LeftLinesPanel.Children.Add(BuildLineRow(
-                row.LeftLineNumber,
-                row.LeftText,
-                row.IsDifferent ? (row.LeftText == null ? emptyBg : localDiffBg) : Brushes.Transparent,
-                monoFont, lineNumFg, textFg));
-
-            RightLinesPanel.Children.Add(BuildLineRow(
-                row.RightLineNumber,
-                row.RightText,
-                row.IsDifferent ? (row.RightText == null ? emptyBg : extDiffBg) : Brushes.Transparent,
-                monoFont, lineNumFg, textFg));
-        }
+        var b = new SolidColorBrush((Color)ColorConverter.ConvertFromString(hex));
+        b.Freeze();
+        return b;
     }
 
-    private static Border BuildLineRow(int? lineNum, string? text, Brush bg, FontFamily font, Brush numFg, Brush textFg)
+    private async void BeginComputeDiffAsync(string leftText, string rightText)
     {
-        var grid = new Grid { MinHeight = 20 };
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(36) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bool dark = ThemeManager.IsDarkActive;
+        var localDiffBg = dark ? DarkLocalDiffBg : LightLocalDiffBg;
+        var extDiffBg = dark ? DarkExtDiffBg : LightExtDiffBg;
+        var emptyBg = dark ? DarkEmptyBg : LightEmptyBg;
 
-        var numBlock = new TextBlock
+        var (leftItems, rightItems, totalRows, diffCount) = await Task.Run(() =>
         {
-            Text = lineNum?.ToString() ?? "",
-            FontFamily = font,
-            FontSize = 11,
-            Foreground = numFg,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 8, 0)
-        };
-        Grid.SetColumn(numBlock, 0);
-        grid.Children.Add(numBlock);
+            var leftLines = leftText.Replace("\r\n", "\n").Split('\n');
+            var rightLines = rightText.Replace("\r\n", "\n").Split('\n');
+            var aligned = ComputeAlignedDiff(leftLines, rightLines);
 
-        var textBlock = new TextBlock
-        {
-            Text = text ?? "",
-            FontFamily = font,
-            FontSize = 12,
-            Foreground = textFg,
-            VerticalAlignment = VerticalAlignment.Center,
-            Padding = new Thickness(2, 1, 8, 1)
-        };
-        Grid.SetColumn(textBlock, 1);
-        grid.Children.Add(textBlock);
+            var lList = new List<DiffLineVm>(aligned.Count);
+            var rList = new List<DiffLineVm>(aligned.Count);
+            int diffs = 0;
 
-        return new Border { Background = bg, Child = grid };
+            foreach (var row in aligned)
+            {
+                if (row.IsDifferent) diffs++;
+                lList.Add(new DiffLineVm
+                {
+                    LineNumber = row.LeftLineNumber?.ToString() ?? "",
+                    Text = row.LeftText ?? "",
+                    Background = row.IsDifferent ? (row.LeftText == null ? emptyBg : localDiffBg) : Brushes.Transparent
+                });
+                rList.Add(new DiffLineVm
+                {
+                    LineNumber = row.RightLineNumber?.ToString() ?? "",
+                    Text = row.RightText ?? "",
+                    Background = row.IsDifferent ? (row.RightText == null ? emptyBg : extDiffBg) : Brushes.Transparent
+                });
+            }
+
+            return (lList, rList, aligned.Count, diffs);
+        });
+
+        if (_closed)
+            return;
+
+        DiffSummaryText.Text = $"共 {totalRows} 行对齐视图，检测到 {diffCount} 处行级差异（高亮行）。";
+        LeftDiffList.ItemsSource = leftItems;
+        RightDiffList.ItemsSource = rightItems;
     }
 
     private sealed record AlignedDiffRow(int? LeftLineNumber, string? LeftText, int? RightLineNumber, string? RightText, bool IsDifferent);
 
-    /// <summary>
-    /// Simple LCS-backed line aligner (falls back to linear index alignment for very large files &gt; 600 lines).
-    /// </summary>
     private static List<AlignedDiffRow> ComputeAlignedDiff(string[] left, string[] right)
     {
         var rows = new List<AlignedDiffRow>();
@@ -143,7 +162,6 @@ public partial class ConflictDiffWindow : Window
             }
             else if (li < m && ri < n && dp[li + 1, ri] == dp[li, ri + 1])
             {
-                // Paired modification on same position
                 rows.Add(new AlignedDiffRow(li + 1, left[li], ri + 1, right[ri], true));
                 li++;
                 ri++;
@@ -163,20 +181,44 @@ public partial class ConflictDiffWindow : Window
         return rows;
     }
 
-    private void LeftScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    private void LeftDiffList_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (_syncingScroll) return;
+        if (_syncingScroll || e.VerticalChange == 0)
+            return;
+        _rightScrollViewer ??= FindScrollViewer(RightDiffList);
+        if (_rightScrollViewer == null)
+            return;
+
         _syncingScroll = true;
-        RightScroll.ScrollToVerticalOffset(e.VerticalOffset);
+        _rightScrollViewer.ScrollToVerticalOffset(e.VerticalOffset);
         _syncingScroll = false;
     }
 
-    private void RightScroll_ScrollChanged(object sender, ScrollChangedEventArgs e)
+    private void RightDiffList_ScrollChanged(object sender, ScrollChangedEventArgs e)
     {
-        if (_syncingScroll) return;
+        if (_syncingScroll || e.VerticalChange == 0)
+            return;
+        _leftScrollViewer ??= FindScrollViewer(LeftDiffList);
+        if (_leftScrollViewer == null)
+            return;
+
         _syncingScroll = true;
-        LeftScroll.ScrollToVerticalOffset(e.VerticalOffset);
+        _leftScrollViewer.ScrollToVerticalOffset(e.VerticalOffset);
         _syncingScroll = false;
+    }
+
+    private static ScrollViewer? FindScrollViewer(DependencyObject root)
+    {
+        if (root is ScrollViewer sv)
+            return sv;
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var found = FindScrollViewer(VisualTreeHelper.GetChild(root, i));
+            if (found != null)
+                return found;
+        }
+        return null;
     }
 
     private void KeepLocal_Click(object sender, RoutedEventArgs e)

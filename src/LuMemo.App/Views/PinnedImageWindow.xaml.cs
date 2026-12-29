@@ -36,17 +36,42 @@ public partial class PinnedImageWindow : Window
         ("粗", 5.5, 24.0, 22)
     ];
 
+    private static readonly SolidColorBrush ToolActiveBg = FreezeBrush(Color.FromRgb(239, 246, 255));
+    private static readonly SolidColorBrush ToolActiveBorder = FreezeBrush(Color.FromRgb(147, 197, 253));
+    private static readonly SolidColorBrush ToolActiveFg = FreezeBrush(Color.FromRgb(29, 78, 216));
+    private static readonly SolidColorBrush ToolInactiveFg = FreezeBrush(Color.FromRgb(51, 65, 85));
+    private static readonly SolidColorBrush SwatchSelectedBorder = FreezeBrush(Color.FromRgb(37, 99, 235));
+    private static readonly SolidColorBrush WhiteSwatchOutline = FreezeBrush(Color.FromRgb(203, 213, 225));
+    private static readonly SolidColorBrush SizeDotInactive = FreezeBrush(Color.FromRgb(100, 116, 139));
+    private static readonly SolidColorBrush AnnotatingBorderBrush = FreezeBrush(Color.FromRgb(56, 189, 248));
+    private static readonly SolidColorBrush IdleBorderBrush = FreezeBrush(Color.FromRgb(59, 130, 246));
+    private static readonly SolidColorBrush MosaicGuideFill = FreezeBrush(Color.FromArgb(65, 56, 189, 248));
+    private static readonly SolidColorBrush DarkTextInputBg = FreezeBrush(Color.FromArgb(190, 15, 23, 42));
+    private static readonly SolidColorBrush LightTextInputBg = FreezeBrush(Color.FromArgb(204, 255, 255, 255));
+    private static readonly SolidColorBrush[] PaletteBrushes = Palette.Select(p => FreezeBrush(p.Color)).ToArray();
+
+    private static SolidColorBrush FreezeBrush(Color c)
+    {
+        var b = new SolidColorBrush(c);
+        b.Freeze();
+        return b;
+    }
+
     private readonly string _imageFullPath;
     private readonly string _label;
     private readonly Action<string>? _onImageSaved;
     private readonly List<CaptureAnnotation> _annotations = [];
     private readonly List<(Canvas Layer, UIElement[] Visuals)> _annotationVisuals = [];
+    private readonly List<Border> _swatchBorders = [];
+    private readonly List<(Button Btn, Ellipse Dot)> _sizeButtons = [];
 
     private BitmapSource? _sourceBitmap;
     private double _aspectRatio;
 
     private bool _isAnnotating;
+    private bool _isSaving;
     private CaptureAnnotationTool _activeTool = CaptureAnnotationTool.None;
+    private int _activeColorIndex;
     private Color _activeColor = Palette[0].Color;
     private int _activeSizeIndex = 1;
 
@@ -145,7 +170,7 @@ public partial class PinnedImageWindow : Window
         _isAnnotating = true;
         _activeTool = initialTool;
         HoverOverlay.Visibility = Visibility.Collapsed;
-        ImageBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(56, 189, 248));
+        ImageBorder.BorderBrush = AnnotatingBorderBrush;
         AnnotationPopup.IsOpen = true;
         UpdateToolVisuals();
         UpdateStageCursor();
@@ -170,7 +195,7 @@ public partial class PinnedImageWindow : Window
         _isAnnotating = false;
         _activeTool = CaptureAnnotationTool.None;
         AnnotationPopup.IsOpen = false;
-        ImageBorder.BorderBrush = new SolidColorBrush(Color.FromRgb(59, 130, 246));
+        ImageBorder.BorderBrush = IdleBorderBrush;
         UpdateToolVisuals();
         UpdateStageCursor();
         UpdateUndoButtonState();
@@ -178,70 +203,88 @@ public partial class PinnedImageWindow : Window
 
     private void BuildToolbarSwatchesAndSizes()
     {
-        ColorSwatchesPanel.Children.Clear();
-        foreach (var (name, color) in Palette)
+        if (_swatchBorders.Count == 0)
         {
-            bool selected = color == _activeColor;
-            var outer = new Border
+            ColorSwatchesPanel.Children.Clear();
+            for (int i = 0; i < Palette.Length; i++)
             {
-                Width = 19,
-                Height = 19,
-                CornerRadius = new CornerRadius(9.5),
-                BorderBrush = selected ? new SolidColorBrush(Color.FromRgb(37, 99, 235)) : Brushes.Transparent,
-                BorderThickness = new Thickness(selected ? 2 : 1),
-                Margin = new Thickness(1, 0, 1, 0),
-                Padding = new Thickness(2),
-                Cursor = Cursors.Hand,
-                ToolTip = $"颜色：{name}",
-                Child = new Ellipse
+                int idx = i;
+                var (name, color) = Palette[idx];
+                var outer = new Border
                 {
-                    Fill = new SolidColorBrush(color),
-                    Stroke = color == Colors.White ? new SolidColorBrush(Color.FromRgb(203, 213, 225)) : null,
-                    StrokeThickness = color == Colors.White ? 1 : 0
-                }
-            };
-            Color captured = color;
-            outer.MouseLeftButtonUp += (_, ev) =>
+                    Width = 19,
+                    Height = 19,
+                    CornerRadius = new CornerRadius(9.5),
+                    Margin = new Thickness(1, 0, 1, 0),
+                    Padding = new Thickness(2),
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"颜色：{name}",
+                    Child = new Ellipse
+                    {
+                        Fill = PaletteBrushes[idx],
+                        Stroke = color == Colors.White ? WhiteSwatchOutline : null,
+                        StrokeThickness = color == Colors.White ? 1 : 0
+                    }
+                };
+                outer.MouseLeftButtonUp += (_, ev) =>
+                {
+                    ev.Handled = true;
+                    _activeColorIndex = idx;
+                    _activeColor = Palette[idx].Color;
+                    UpdateSwatchAndSizeSelectionVisuals();
+                    SyncInlineTextStyle();
+                };
+                _swatchBorders.Add(outer);
+                ColorSwatchesPanel.Children.Add(outer);
+            }
+
+            SizeButtonsPanel.Children.Clear();
+            for (int i = 0; i < SizePresets.Length; i++)
             {
-                ev.Handled = true;
-                _activeColor = captured;
-                BuildToolbarSwatchesAndSizes();
-                SyncInlineTextStyle();
-            };
-            ColorSwatchesPanel.Children.Add(outer);
+                int idx = i;
+                double dotDiam = idx == 0 ? 5 : (idx == 1 ? 8 : 11);
+                var dot = new Ellipse { Width = dotDiam, Height = dotDiam };
+                var btn = new Button
+                {
+                    Width = 22,
+                    Height = 24,
+                    Margin = new Thickness(1, 0, 1, 0),
+                    BorderThickness = new Thickness(1),
+                    Cursor = Cursors.Hand,
+                    ToolTip = $"粗细 / 字号：{SizePresets[idx].Label}",
+                    Focusable = false,
+                    Content = dot
+                };
+                btn.Click += (_, _) =>
+                {
+                    _activeSizeIndex = idx;
+                    UpdateSwatchAndSizeSelectionVisuals();
+                    SyncInlineTextStyle();
+                };
+                _sizeButtons.Add((btn, dot));
+                SizeButtonsPanel.Children.Add(btn);
+            }
         }
 
-        SizeButtonsPanel.Children.Clear();
-        for (int i = 0; i < SizePresets.Length; i++)
+        UpdateSwatchAndSizeSelectionVisuals();
+    }
+
+    private void UpdateSwatchAndSizeSelectionVisuals()
+    {
+        for (int i = 0; i < _swatchBorders.Count; i++)
         {
-            int idx = i;
-            bool active = idx == _activeSizeIndex;
-            double dotDiam = idx == 0 ? 5 : (idx == 1 ? 8 : 11);
-            var btn = new Button
-            {
-                Width = 22,
-                Height = 24,
-                Margin = new Thickness(1, 0, 1, 0),
-                Background = active ? new SolidColorBrush(Color.FromRgb(239, 246, 255)) : Brushes.Transparent,
-                BorderBrush = active ? new SolidColorBrush(Color.FromRgb(147, 197, 253)) : Brushes.Transparent,
-                BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand,
-                ToolTip = $"粗细 / 字号：{SizePresets[idx].Label}",
-                Focusable = false,
-                Content = new Ellipse
-                {
-                    Width = dotDiam,
-                    Height = dotDiam,
-                    Fill = active ? new SolidColorBrush(Color.FromRgb(29, 78, 216)) : new SolidColorBrush(Color.FromRgb(100, 116, 139))
-                }
-            };
-            btn.Click += (_, _) =>
-            {
-                _activeSizeIndex = idx;
-                BuildToolbarSwatchesAndSizes();
-                SyncInlineTextStyle();
-            };
-            SizeButtonsPanel.Children.Add(btn);
+            bool selected = i == _activeColorIndex;
+            _swatchBorders[i].BorderBrush = selected ? SwatchSelectedBorder : Brushes.Transparent;
+            _swatchBorders[i].BorderThickness = new Thickness(selected ? 2 : 1);
+        }
+
+        for (int i = 0; i < _sizeButtons.Count; i++)
+        {
+            bool active = i == _activeSizeIndex;
+            var (btn, dot) = _sizeButtons[i];
+            btn.Background = active ? ToolActiveBg : Brushes.Transparent;
+            btn.BorderBrush = active ? ToolActiveBorder : Brushes.Transparent;
+            dot.Fill = active ? ToolActiveFg : SizeDotInactive;
         }
     }
 
@@ -263,9 +306,9 @@ public partial class PinnedImageWindow : Window
 
     private static void ApplyToolBtnState(Button btn, bool active)
     {
-        btn.Background = active ? new SolidColorBrush(Color.FromRgb(239, 246, 255)) : Brushes.Transparent;
-        btn.BorderBrush = active ? new SolidColorBrush(Color.FromRgb(147, 197, 253)) : Brushes.Transparent;
-        btn.Foreground = active ? new SolidColorBrush(Color.FromRgb(29, 78, 216)) : new SolidColorBrush(Color.FromRgb(51, 65, 85));
+        btn.Background = active ? ToolActiveBg : Brushes.Transparent;
+        btn.BorderBrush = active ? ToolActiveBorder : Brushes.Transparent;
+        btn.Foreground = active ? ToolActiveFg : ToolInactiveFg;
     }
 
     private void UpdateUndoButtonState()
@@ -435,7 +478,7 @@ public partial class PinnedImageWindow : Window
             case CaptureAnnotationTool.Rectangle:
                 _liveRectShape = new Rectangle
                 {
-                    Stroke = new SolidColorBrush(_activeColor),
+                    Stroke = PaletteBrushes[_activeColorIndex],
                     StrokeThickness = preset.StrokeDip,
                     RadiusX = 2,
                     RadiusY = 2,
@@ -448,7 +491,7 @@ public partial class PinnedImageWindow : Window
             case CaptureAnnotationTool.Arrow:
                 _liveArrowShape = new System.Windows.Shapes.Path
                 {
-                    Fill = new SolidColorBrush(_activeColor),
+                    Fill = PaletteBrushes[_activeColorIndex],
                     IsHitTestVisible = false
                 };
                 AnnotationCanvas.Children.Add(_liveArrowShape);
@@ -457,8 +500,8 @@ public partial class PinnedImageWindow : Window
             case CaptureAnnotationTool.Mosaic:
                 _liveMosaicGuide = new Rectangle
                 {
-                    Fill = new SolidColorBrush(Color.FromArgb(65, 56, 189, 248)),
-                    Stroke = new SolidColorBrush(Color.FromRgb(56, 189, 248)),
+                    Fill = MosaicGuideFill,
+                    Stroke = AnnotatingBorderBrush,
                     StrokeThickness = 1.2,
                     StrokeDashArray = [3, 2],
                     IsHitTestVisible = false
@@ -570,10 +613,10 @@ public partial class PinnedImageWindow : Window
     {
         var preset = SizePresets[_activeSizeIndex];
         InlineTextBox.FontSize = preset.FontDip;
-        InlineTextBox.Foreground = new SolidColorBrush(_activeColor);
+        InlineTextBox.Foreground = PaletteBrushes[_activeColorIndex];
         InlineTextBox.Background = (_activeColor.R + _activeColor.G + _activeColor.B) > 540
-            ? new SolidColorBrush(Color.FromArgb(190, 15, 23, 42))
-            : new SolidColorBrush(Color.FromArgb(204, 255, 255, 255));
+            ? DarkTextInputBg
+            : LightTextInputBg;
     }
 
     private void CommitInlineTextIfOpen()
@@ -757,8 +800,11 @@ public partial class PinnedImageWindow : Window
             _annotations);
     }
 
-    private void SaveAnnotationsAndExit()
+    private async void SaveAnnotationsAndExit()
     {
+        if (_isSaving)
+            return;
+
         CommitInlineTextIfOpen();
         if (_annotations.Count == 0)
         {
@@ -766,20 +812,27 @@ public partial class PinnedImageWindow : Window
             return;
         }
 
+        _isSaving = true;
+        SaveAnnotationsBtn.IsEnabled = false;
+        SaveAnnotationsBtn.Content = "保存中...";
+
         try
         {
             var baked = RenderCurrentStateBitmap();
             if (baked == null)
                 return;
 
-            byte[] pngBytes = CaptureAnnotationRenderer.EncodePng(baked);
-
-            string tmpPath = $"{_imageFullPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
-            File.WriteAllBytes(tmpPath, pngBytes);
-            if (File.Exists(_imageFullPath))
-                File.Replace(tmpPath, _imageFullPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
-            else
-                File.Move(tmpPath, _imageFullPath);
+            string targetPath = _imageFullPath;
+            await Task.Run(() =>
+            {
+                byte[] pngBytes = CaptureAnnotationRenderer.EncodePng(baked);
+                string tmpPath = $"{targetPath}.{Environment.ProcessId}.{Guid.NewGuid():N}.tmp";
+                File.WriteAllBytes(tmpPath, pngBytes);
+                if (File.Exists(targetPath))
+                    File.Replace(tmpPath, targetPath, destinationBackupFileName: null, ignoreMetadataErrors: true);
+                else
+                    File.Move(tmpPath, targetPath);
+            });
 
             // Treat newly saved marks permanently as normal image pixels (no cross-session undo required)
             _sourceBitmap = baked;
@@ -787,10 +840,17 @@ public partial class PinnedImageWindow : Window
 
             ExitAnnotationMode(discardSessionAnnotations: true);
             _onImageSaved?.Invoke(_imageFullPath);
+            CaptureAnnotationRenderer.ScheduleDeferredLohCleanup();
         }
         catch (Exception ex)
         {
             MessageBox.Show($"保存图片标注失败：{ex.Message}", "Lu-memo", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+        finally
+        {
+            _isSaving = false;
+            SaveAnnotationsBtn.IsEnabled = true;
+            SaveAnnotationsBtn.Content = "✓ 保存";
         }
     }
 

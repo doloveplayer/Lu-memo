@@ -26,6 +26,13 @@ public sealed record RecoveryItemInfo(
     DateTimeOffset LastWriteTime,
     bool CanRestoreAsNote);
 
+public sealed record NoteSnapshotInfo(
+    string FileName,
+    string FullPath,
+    string? Label,
+    DateTimeOffset CreatedAt,
+    long SizeBytes);
+
 public sealed class WorkspaceStore : IDisposable
 {
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
@@ -477,6 +484,114 @@ public sealed class WorkspaceStore : IDisposable
 
         return assetCount;
     }
+
+    #region Checkpoint Snapshots & Bounded History
+
+    public NoteSnapshotInfo CreateSnapshot(NoteDocument doc, string? label = null, int? maxPerNoteOverride = null)
+    {
+        Paths.EnsureCreated();
+        string noteSnapDir = Path.Combine(Paths.SnapshotsDirectory, SanitizeId(doc.Id));
+        Directory.CreateDirectory(noteSnapDir);
+
+        string cleanLabel = SanitizeSnapshotLabel(label);
+        string stamp = DateTime.Now.ToString("yyyyMMdd-HHmmss-fff");
+        string fileName = string.IsNullOrEmpty(cleanLabel) ? $"{stamp}.md" : $"{stamp}--{cleanLabel}.md";
+        string fullPath = Path.Combine(noteSnapDir, fileName);
+
+        string content = FrontMatterCodec.Serialize(doc);
+        AtomicWriteText(fullPath, content);
+
+        int maxKeep = Math.Clamp(maxPerNoteOverride ?? Config.Recovery.MaxSnapshotsPerNote, 1, 200);
+        PruneSnapshotsForNote(noteSnapDir, maxKeep);
+
+        var fi = new FileInfo(fullPath);
+        return new NoteSnapshotInfo(fileName, fullPath, string.IsNullOrEmpty(cleanLabel) ? null : cleanLabel, fi.LastWriteTime, fi.Length);
+    }
+
+    public List<NoteSnapshotInfo> ListSnapshots(string noteId)
+    {
+        string noteSnapDir = Path.Combine(Paths.SnapshotsDirectory, SanitizeId(noteId));
+        if (!Directory.Exists(noteSnapDir))
+            return [];
+
+        var list = new List<NoteSnapshotInfo>();
+        foreach (var file in Directory.EnumerateFiles(noteSnapDir, "*.md", SearchOption.TopDirectoryOnly))
+        {
+            var fi = new FileInfo(file);
+            string stem = Path.GetFileNameWithoutExtension(fi.Name);
+            string? parsedLabel = null;
+            int sep = stem.IndexOf("--", StringComparison.Ordinal);
+            if (sep >= 0 && sep + 2 < stem.Length)
+                parsedLabel = stem[(sep + 2)..];
+
+            list.Add(new NoteSnapshotInfo(fi.Name, fi.FullName, parsedLabel, fi.LastWriteTime, fi.Length));
+        }
+
+        list.Sort((a, b) => string.CompareOrdinal(b.FileName, a.FileName));
+        return list;
+    }
+
+    public string ReadSnapshotContent(string snapshotFullPath) => ReadAllTextShared(snapshotFullPath);
+
+    public NoteDocument RestoreSnapshot(NoteDocument currentDoc, string snapshotFullPath)
+    {
+        if (!File.Exists(snapshotFullPath))
+            throw new FileNotFoundException("指定的历史快照不存在。", snapshotFullPath);
+
+        // Always preserve current version in recovery/ before rolling back (zero data loss)
+        string currentSnapshot = FrontMatterCodec.Serialize(currentDoc);
+        string backupFile = Path.Combine(Paths.RecoveryDirectory, $"{currentDoc.Id}-before-restore-{DateTime.Now:yyyyMMdd-HHmmss}.md");
+        AtomicWriteText(backupFile, currentSnapshot);
+
+        string targetContent = ReadAllTextShared(snapshotFullPath);
+        var restored = FrontMatterCodec.Parse(targetContent, currentDoc.FilePath);
+        restored.Id = currentDoc.Id;
+        restored.FilePath = currentDoc.FilePath;
+        restored.UpdatedAt = DateTimeOffset.Now;
+        restored.IsConflictFrozen = false;
+        restored.ConflictExternalContent = null;
+        restored.HasExternalUpdate = false;
+
+        string serialized = FrontMatterCodec.Serialize(restored);
+        WriteAndTrack(restored, serialized);
+        return restored;
+    }
+
+    private static void PruneSnapshotsForNote(string noteSnapDir, int maxKeep)
+    {
+        var files = Directory.EnumerateFiles(noteSnapDir, "*.md", SearchOption.TopDirectoryOnly)
+            .OrderByDescending(f => Path.GetFileName(f), StringComparer.Ordinal)
+            .Skip(maxKeep)
+            .ToList();
+
+        foreach (var old in files)
+        {
+            try { File.Delete(old); } catch { }
+        }
+    }
+
+    private static string SanitizeSnapshotLabel(string? label)
+    {
+        if (string.IsNullOrWhiteSpace(label))
+            return "";
+
+        var invalid = Path.GetInvalidFileNameChars();
+        var sb = new StringBuilder();
+        foreach (var ch in label.Trim())
+        {
+            if (Array.IndexOf(invalid, ch) >= 0 || ch is '/' or '\\' or ':')
+                sb.Append('-');
+            else if (char.IsWhiteSpace(ch))
+                sb.Append('_');
+            else
+                sb.Append(ch);
+        }
+
+        string cleaned = sb.ToString().Trim('-', '_');
+        return cleaned.Length > 36 ? cleaned[..36] : cleaned;
+    }
+
+    #endregion
 
     public int CleanupUnreferencedAssetsToRecovery()
     {

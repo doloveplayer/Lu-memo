@@ -12,5 +12,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\LuMemo.Core\LuMemo.Core.csproj" />
+    <ProjectReference Include="..\LuMemo.Cli\LuMemo.Cli.csproj" />
   </ItemGroup>
 </Project>

@@ -116,6 +116,9 @@ public sealed class RecoveryConfig
 {
     [JsonPropertyName("retention_days")]
     public int RetentionDays { get; set; } = 30;
+
+    [JsonPropertyName("max_snapshots_per_note")]
+    public int MaxSnapshotsPerNote { get; set; } = 20;
 }
 
 public sealed class ProjectConfig
@@ -145,6 +148,7 @@ public sealed class WorkspacePaths
         AssetsDirectory = Path.Combine(RootDirectory, "assets");
         ArchiveDirectory = Path.Combine(RootDirectory, "archive");
         RecoveryDirectory = Path.Combine(RootDirectory, "recovery");
+        SnapshotsDirectory = Path.Combine(RecoveryDirectory, "snapshots");
         ConfigFilePath = Path.Combine(RootDirectory, "config.json");
     }
 
@@ -153,6 +157,7 @@ public sealed class WorkspacePaths
     public string AssetsDirectory { get; }
     public string ArchiveDirectory { get; }
     public string RecoveryDirectory { get; }
+    public string SnapshotsDirectory { get; }
     public string ConfigFilePath { get; }
 
     public void EnsureCreated()

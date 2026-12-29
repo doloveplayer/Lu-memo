@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>lumemo-cli</AssemblyName>
+    <RootNamespace>LuMemo.Cli</RootNamespace>
+    <Version>0.3.0</Version>
+    <Company>doloveplayer</Company>
+    <Product>Lu-memo CLI</Product>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\LuMemo.Core\LuMemo.Core.csproj" />
+  </ItemGroup>
+</Project>
