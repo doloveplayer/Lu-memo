@@ -87,16 +87,16 @@ public partial class OverviewWindow : Window
 
     public void PositionNearDock(EdgeDockWindow? dock)
     {
-        var wa = SystemParameters.WorkArea;
+        var wa = dock?.CurrentMonitorWorkAreaDip ?? SystemParameters.WorkArea;
         if (dock != null && _controller.Config.Dock.Edge == "right")
         {
             Left = Math.Max(wa.Left + 20, dock.Left - Width - 10);
-            Top = Math.Clamp(wa.Top + 60, wa.Top + 16, wa.Bottom - Height - 16);
+            Top = Math.Clamp(wa.Top + 60, wa.Top + 16, Math.Max(wa.Top + 16, wa.Bottom - Height - 16));
         }
         else if (dock != null && _controller.Config.Dock.Edge == "left")
         {
             Left = Math.Min(wa.Right - Width - 20, dock.Left + dock.ActualWidth + 10);
-            Top = Math.Clamp(wa.Top + 60, wa.Top + 16, wa.Bottom - Height - 16);
+            Top = Math.Clamp(wa.Top + 60, wa.Top + 16, Math.Max(wa.Top + 16, wa.Bottom - Height - 16));
         }
         else
         {

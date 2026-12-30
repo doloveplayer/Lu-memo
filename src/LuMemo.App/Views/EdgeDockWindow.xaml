@@ -9,6 +9,46 @@
         ShowActivated="False"
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize">
+    <Window.Resources>
+        <Style x:Key="DockTabButton" TargetType="Button">
+            <Setter Property="Width" Value="48" />
+            <Setter Property="Height" Value="36" />
+            <Setter Property="Margin" Value="0,2,0,2" />
+            <Setter Property="Padding" Value="0" />
+            <Setter Property="Background" Value="Transparent" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="Cursor" Value="Hand" />
+            <Setter Property="Focusable" Value="False" />
+            <Setter Property="FocusVisualStyle" Value="{x:Null}" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="TabRoot"
+                                Background="{TemplateBinding Background}"
+                                BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="11">
+                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsMouseOver" Value="True" />
+                                    <Condition Property="Tag" Value="Inactive" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="TabRoot" Property="Background" Value="{DynamicResource BgHover}" />
+                            </MultiTrigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="TabRoot" Property="Background" Value="{DynamicResource BgPressed}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
     <Grid Margin="10">
         <!-- Expanded Dock Bar (62px Cupertino Glass floating pill rail) -->
         <Border x:Name="ExpandedDock"
@@ -118,7 +158,7 @@
         <!-- Collapsed Slim Edge Strip: iOS Home Indicator Capsule Handle (5x68 -> 8x68 BrandPrimary on hover) -->
         <Border x:Name="CollapsedHandle"
                 Visibility="Collapsed"
-                Width="14"
+                Width="16"
                 Height="76"
                 Background="Transparent"
                 Cursor="Hand"

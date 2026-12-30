@@ -4,6 +4,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
+using Microsoft.Win32;
 using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using WpfBrushes = System.Windows.Media.Brushes;
@@ -22,6 +23,7 @@ public partial class EdgeDockWindow : Window
     private readonly WorkspaceController _controller;
     private readonly DispatcherTimer _hoverTimer;
     private bool _isCollapsed;
+    private Rect? _anchoredMonitorWorkAreaDip;
 
     public EdgeDockWindow(WorkspaceController controller)
     {
@@ -49,11 +51,28 @@ public partial class EdgeDockWindow : Window
         Loaded += (_, _) =>
         {
             RefreshTabs();
-            SnapToConfiguredEdge();
+            _anchoredMonitorWorkAreaDip = ResolveInitialMonitorWorkAreaDip();
+            SnapToConfiguredEdge(_anchoredMonitorWorkAreaDip);
         };
         ThemeManager.ThemeChanged += OnThemeChanged;
-        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
+        SystemEvents.DisplaySettingsChanged += OnDisplaySettingsChanged;
+        Closed += (_, _) =>
+        {
+            ThemeManager.ThemeChanged -= OnThemeChanged;
+            SystemEvents.DisplaySettingsChanged -= OnDisplaySettingsChanged;
+        };
     }
+
+    private void OnDisplaySettingsChanged(object? sender, EventArgs e)
+    {
+        Dispatcher.BeginInvoke(() =>
+        {
+            _anchoredMonitorWorkAreaDip = ResolveInitialMonitorWorkAreaDip();
+            SnapToConfiguredEdge(_anchoredMonitorWorkAreaDip);
+        });
+    }
+
+    public Rect CurrentMonitorWorkAreaDip => _anchoredMonitorWorkAreaDip ?? ResolveCurrentMonitorWorkAreaDip();
 
     private void OnThemeChanged(object? sender, EventArgs e)
     {
@@ -249,46 +268,27 @@ public partial class EdgeDockWindow : Window
 
         var btn = new WpfButton
         {
+            Style = (Style)FindResource("DockTabButton"),
             Content = grid,
-            Width = 48,
-            Height = 36,
-            Margin = new Thickness(0, 2, 0, 2),
-            Padding = new Thickness(0),
+            Tag = isActive ? "Active" : "Inactive",
             Background = isActive ? ThemeManager.GetBrush("AccentBg", "#E8F2FF") : WpfBrushes.Transparent,
             BorderBrush = isActive ? ThemeManager.GetBrush("AccentBorder", "#B3D7FF") : WpfBrushes.Transparent,
-            BorderThickness = new Thickness(1),
-            Cursor = System.Windows.Input.Cursors.Hand,
-            Focusable = false,
             ToolTip = tooltip ?? label
         };
 
-        var template = new ControlTemplate(typeof(WpfButton));
-        var borderFactory = new FrameworkElementFactory(typeof(Border));
-        borderFactory.Name = "TabRoot";
-        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
-        borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
-        var cpFactory = new FrameworkElementFactory(typeof(ContentPresenter));
-        cpFactory.SetValue(ContentPresenter.HorizontalAlignmentProperty, WpfHorizontalAlignment.Center);
-        cpFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, WpfVerticalAlignment.Center);
-        borderFactory.AppendChild(cpFactory);
-        template.VisualTree = borderFactory;
-
-        if (!isActive)
-        {
-            var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
-            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("BgHover"), "TabRoot"));
-            template.Triggers.Add(hoverTrigger);
-        }
-
-        btn.Template = template;
         btn.Click += (_, _) => onClick();
         return btn;
     }
 
     private void SetCollapsed(bool collapsed)
     {
+        // CRITICAL: capture the current monitor work area BEFORE mutating visibility/width!
+        // Otherwise expanding on a right-edge monitor shifts (Left + ActualWidth/2) past workArea.Right
+        // into an adjacent monitor (e.g. Display 2 / virtual display), teleporting the dock off-screen.
+        var anchorWorkArea = _anchoredMonitorWorkAreaDip ?? ResolveCurrentMonitorWorkAreaDip();
+        _anchoredMonitorWorkAreaDip = anchorWorkArea;
+
+        _hoverTimer.Stop();
         _isCollapsed = collapsed;
         ExpandedDock.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         CollapsedHandle.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
@@ -298,13 +298,18 @@ public partial class EdgeDockWindow : Window
             HandleBar.Opacity = 0.82;
             HandleBar.Background = ThemeManager.GetBrush("EdgeHandleIdle", "#B0B0B6");
         }
+
         UpdateLayout();
-        SnapToConfiguredEdge();
+        SnapToConfiguredEdge(anchorWorkArea);
     }
 
     private void CollapseButton_Click(object sender, RoutedEventArgs e) => SetCollapsed(true);
 
-    private void CollapsedHandle_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e) => SetCollapsed(false);
+    private void CollapsedHandle_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        SetCollapsed(false);
+    }
 
     private void CollapsedHandle_MouseEnter(object sender, WpfMouseEventArgs e)
     {
@@ -370,7 +375,24 @@ public partial class EdgeDockWindow : Window
 
     private void SnapAfterManualDrag()
     {
-        var workArea = GetCurrentMonitorWorkAreaDip();
+        var (scaleX, scaleY) = GetDpiScales();
+        NativeMethods.RECT waPx;
+        string? deviceName;
+
+        // Prefer cursor position after drag release so docking near a monitor border picks the monitor the user actually dragged onto.
+        if (NativeMethods.GetCursorPos(out var cursorPt))
+        {
+            (waPx, deviceName) = NativeMethods.GetMonitorInfoForPoint(cursorPt.X, cursorPt.Y);
+        }
+        else
+        {
+            (waPx, deviceName) = NativeMethods.GetMonitorInfoForWindow(this);
+        }
+
+        var workArea = RectFromPx(waPx, scaleX, scaleY);
+        _anchoredMonitorWorkAreaDip = workArea;
+        _controller.Config.Dock.MonitorDevice = deviceName;
+
         double centerX = Left + (ActualWidth / 2.0);
         double centerY = Top + (ActualHeight / 2.0);
 
@@ -401,38 +423,73 @@ public partial class EdgeDockWindow : Window
     public void SnapToConfiguredEdge(Rect? explicitWorkArea = null)
     {
         UpdateLayout();
-        var workArea = explicitWorkArea ?? GetCurrentMonitorWorkAreaDip();
-        double w = ActualWidth > 0 ? ActualWidth : 82;
-        double h = ActualHeight > 0 ? ActualHeight : 320;
+        var workArea = explicitWorkArea ?? _anchoredMonitorWorkAreaDip ?? ResolveCurrentMonitorWorkAreaDip();
+        _anchoredMonitorWorkAreaDip = workArea;
+
+        double w = ActualWidth > 0 ? ActualWidth : (_isCollapsed ? 36 : 87);
+        double h = ActualHeight > 0 ? ActualHeight : (_isCollapsed ? 96 : 320);
         double ratio = Math.Clamp(_controller.Config.Dock.OffsetRatio, 0.12, 0.88);
 
-        switch (_controller.Config.Dock.Edge?.ToLowerInvariant())
-        {
-            case "left":
-                Left = workArea.Left - 4;
-                Top = Math.Clamp(workArea.Top + (workArea.Height * ratio) - (h / 2.0), workArea.Top + 12, workArea.Bottom - h - 12);
-                break;
-            case "top":
-                Top = workArea.Top - 4;
-                Left = Math.Clamp(workArea.Left + (workArea.Width * ratio) - (w / 2.0), workArea.Left + 12, workArea.Right - w - 12);
-                break;
-            default:
-                Left = workArea.Right - w + 4;
-                Top = Math.Clamp(workArea.Top + (workArea.Height * ratio) - (h / 2.0), workArea.Top + 12, workArea.Bottom - h - 12);
-                break;
-        }
+        var (left, top) = ComputeSnappedPosition(workArea, w, h, _controller.Config.Dock.Edge, ratio);
+        Left = left;
+        Top = top;
     }
 
-    private Rect GetCurrentMonitorWorkAreaDip()
+    /// <summary>
+    /// Computes deterministic snapped coordinates strictly within the target monitor's work area,
+    /// avoiding overhang into adjacent monitors.
+    /// </summary>
+    public static (double Left, double Top) ComputeSnappedPosition(
+        Rect workArea,
+        double windowWidth,
+        double windowHeight,
+        string? edge,
+        double offsetRatio)
+    {
+        double ratio = Math.Clamp(offsetRatio, 0.12, 0.88);
+        double minTop = workArea.Top + 12;
+        double maxTop = Math.Max(minTop, workArea.Bottom - windowHeight - 12);
+        double minLeft = workArea.Left + 12;
+        double maxLeft = Math.Max(minLeft, workArea.Right - windowWidth - 12);
+
+        return edge?.ToLowerInvariant() switch
+        {
+            "left" => (workArea.Left, Math.Clamp(workArea.Top + (workArea.Height * ratio) - (windowHeight / 2.0), minTop, maxTop)),
+            "top" => (Math.Clamp(workArea.Left + (workArea.Width * ratio) - (windowWidth / 2.0), minLeft, maxLeft), workArea.Top),
+            _ => (workArea.Right - windowWidth, Math.Clamp(workArea.Top + (workArea.Height * ratio) - (windowHeight / 2.0), minTop, maxTop))
+        };
+    }
+
+    private Rect ResolveInitialMonitorWorkAreaDip()
+    {
+        var (scaleX, scaleY) = GetDpiScales();
+        if (NativeMethods.TryGetMonitorWorkAreaByDevice(_controller.Config.Dock.MonitorDevice, out var savedWa))
+            return RectFromPx(savedWa, scaleX, scaleY);
+
+        var (primaryWa, deviceName) = NativeMethods.GetMonitorInfoForPoint(10, 10);
+        if (string.IsNullOrWhiteSpace(_controller.Config.Dock.MonitorDevice) && !string.IsNullOrWhiteSpace(deviceName))
+            _controller.Config.Dock.MonitorDevice = deviceName;
+        return RectFromPx(primaryWa, scaleX, scaleY);
+    }
+
+    private Rect ResolveCurrentMonitorWorkAreaDip()
+    {
+        var (scaleX, scaleY) = GetDpiScales();
+        if (NativeMethods.TryGetMonitorWorkAreaByDevice(_controller.Config.Dock.MonitorDevice, out var savedWa))
+            return RectFromPx(savedWa, scaleX, scaleY);
+
+        var (waPx, _) = NativeMethods.GetMonitorInfoForWindow(this);
+        return RectFromPx(waPx, scaleX, scaleY);
+    }
+
+    private (double ScaleX, double ScaleY) GetDpiScales()
     {
         var source = PresentationSource.FromVisual(this);
         double scaleX = source?.CompositionTarget?.TransformToDevice.M11 ?? 1.0;
         double scaleY = source?.CompositionTarget?.TransformToDevice.M22 ?? 1.0;
-
-        int pxX = double.IsNaN(Left) ? 10 : (int)Math.Round((Left + (ActualWidth / 2.0)) * scaleX);
-        int pxY = double.IsNaN(Top) ? 10 : (int)Math.Round((Top + (ActualHeight / 2.0)) * scaleY);
-
-        var wa = NativeMethods.GetMonitorWorkAreaPx(pxX, pxY);
-        return new Rect(wa.Left / scaleX, wa.Top / scaleY, (wa.Right - wa.Left) / scaleX, (wa.Bottom - wa.Top) / scaleY);
+        return (scaleX > 0 ? scaleX : 1.0, scaleY > 0 ? scaleY : 1.0);
     }
+
+    private static Rect RectFromPx(NativeMethods.RECT wa, double scaleX, double scaleY) =>
+        new(wa.Left / scaleX, wa.Top / scaleY, (wa.Right - wa.Left) / scaleX, (wa.Bottom - wa.Top) / scaleY);
 }

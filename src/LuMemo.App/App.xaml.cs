@@ -23,6 +23,33 @@ public partial class App : Application
         // Tray-resident app: manage lifecycle explicitly so closing FirstRunWizard or last sticky note never kills the process unexpectedly.
         ShutdownMode = ShutdownMode.OnExplicitShutdown;
 
+        AppDomain.CurrentDomain.UnhandledException += (_, args) =>
+        {
+            try
+            {
+                if (_controller != null && args.ExceptionObject != null)
+                {
+                    string logPath = Path.Combine(_controller.Store.Paths.RecoveryDirectory, "ui-error.log");
+                    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [AppDomain] {args.ExceptionObject}\n\n");
+                }
+            }
+            catch { }
+        };
+
+        TaskScheduler.UnobservedTaskException += (_, args) =>
+        {
+            try
+            {
+                if (_controller != null)
+                {
+                    string logPath = Path.Combine(_controller.Store.Paths.RecoveryDirectory, "ui-error.log");
+                    File.AppendAllText(logPath, $"[{DateTime.Now:yyyy-MM-dd HH:mm:ss}] [Task] {args.Exception}\n\n");
+                }
+            }
+            catch { }
+            args.SetObserved();
+        };
+
         DispatcherUnhandledException += (_, args) =>
         {
             try

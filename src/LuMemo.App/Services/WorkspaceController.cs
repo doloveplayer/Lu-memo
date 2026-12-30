@@ -1126,7 +1126,7 @@ public sealed class WorkspaceController : IDisposable
 
     private void PositionNewNoteWindow(StickyNoteWindow win)
     {
-        var workArea = SystemParameters.WorkArea;
+        var workArea = _dockWindow?.CurrentMonitorWorkAreaDip ?? SystemParameters.WorkArea;
         int offset = (_openWindows.Count % 4) * 28;
         double rightEdge = _dockWindow != null && Config.Dock.Edge == "right"
             ? _dockWindow.Left - 14

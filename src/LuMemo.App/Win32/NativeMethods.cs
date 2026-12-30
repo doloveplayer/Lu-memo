@@ -71,6 +71,19 @@ internal static class NativeMethods
     }
 
     [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct MONITORINFOEX
+    {
+        public int cbSize;
+        public RECT rcMonitor;
+        public RECT rcWork;
+        public uint dwFlags;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+        public string szDevice;
+    }
+
+    public delegate bool MonitorEnumProc(IntPtr hMonitor, IntPtr hdcMonitor, ref RECT lprcMonitor, IntPtr dwData);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
     public struct NOTIFYICONDATA
     {
         public int cbSize;
@@ -145,8 +158,17 @@ internal static class NativeMethods
     [DllImport("user32.dll")]
     public static extern IntPtr MonitorFromPoint(POINT pt, uint dwFlags);
 
+    [DllImport("user32.dll")]
+    public static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint dwFlags);
+
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     public static extern bool GetMonitorInfo(IntPtr hMonitor, ref MONITORINFO lpmi);
+
+    [DllImport("user32.dll", EntryPoint = "GetMonitorInfoW", CharSet = CharSet.Unicode)]
+    public static extern bool GetMonitorInfoEx(IntPtr hMonitor, ref MONITORINFOEX lpmi);
+
+    [DllImport("user32.dll")]
+    public static extern bool EnumDisplayMonitors(IntPtr hdc, IntPtr lprcClip, MonitorEnumProc lpfnEnum, IntPtr dwData);
 
     [DllImport("user32.dll")]
     public static extern bool GetCursorPos(out POINT lpPoint);
@@ -229,19 +251,65 @@ internal static class NativeMethods
         SetWindowLongPtr64(handle, GWL_EXSTYLE, new IntPtr(exStyle));
     }
 
-    public static RECT GetMonitorWorkAreaPx(int pxX, int pxY)
+    public static RECT GetMonitorWorkAreaPx(int pxX, int pxY) =>
+        GetMonitorInfoForPoint(pxX, pxY).WorkArea;
+
+    public static (RECT WorkArea, string? DeviceName) GetMonitorInfoForPoint(int pxX, int pxY)
     {
         IntPtr hMon = MonitorFromPoint(new POINT { X = pxX, Y = pxY }, MONITOR_DEFAULTTONEAREST);
-        var info = new MONITORINFO { cbSize = Marshal.SizeOf<MONITORINFO>() };
-        if (hMon != IntPtr.Zero && GetMonitorInfo(hMon, ref info))
-            return info.rcWork;
+        return ReadMonitorInfoEx(hMon);
+    }
 
-        return new RECT
+    public static (RECT WorkArea, string? DeviceName) GetMonitorInfoForWindow(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        if (handle != IntPtr.Zero)
+        {
+            IntPtr hMon = MonitorFromWindow(handle, MONITOR_DEFAULTTONEAREST);
+            if (hMon != IntPtr.Zero)
+                return ReadMonitorInfoEx(hMon);
+        }
+        return GetMonitorInfoForPoint(10, 10);
+    }
+
+    public static bool TryGetMonitorWorkAreaByDevice(string? deviceName, out RECT workArea)
+    {
+        workArea = default;
+        if (string.IsNullOrWhiteSpace(deviceName))
+            return false;
+
+        RECT foundRect = default;
+        bool found = false;
+        string target = deviceName.Trim();
+
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr hMon, IntPtr _, ref RECT _, IntPtr _) =>
+        {
+            var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+            if (GetMonitorInfoEx(hMon, ref info) && string.Equals(info.szDevice, target, StringComparison.OrdinalIgnoreCase))
+            {
+                foundRect = info.rcWork;
+                found = true;
+                return false;
+            }
+            return true;
+        }, IntPtr.Zero);
+
+        workArea = foundRect;
+        return found;
+    }
+
+    private static (RECT WorkArea, string? DeviceName) ReadMonitorInfoEx(IntPtr hMon)
+    {
+        var info = new MONITORINFOEX { cbSize = Marshal.SizeOf<MONITORINFOEX>() };
+        if (hMon != IntPtr.Zero && GetMonitorInfoEx(hMon, ref info))
+            return (info.rcWork, info.szDevice);
+
+        return (new RECT
         {
             Left = 0,
             Top = 0,
             Right = (int)SystemParameters.PrimaryScreenWidth,
             Bottom = (int)SystemParameters.PrimaryScreenHeight
-        };
+        }, null);
     }
 }
