@@ -36,7 +36,7 @@ jobs:
         run: |
           .\scripts\build-release.ps1 -Mode All
           Get-FileHash publish\LuMemo-win-x64-standalone.zip, publish\LuMemo-win-x64-lite.zip -Algorithm SHA256 |
-            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path$_.Path -Leaf)" } |
+            ForEach-Object { "$($_.Hash.ToLowerInvariant())  $(Split-Path $_.Path -Leaf)" } |
             Set-Content -Path publish\SHA256SUMS.txt -Encoding UTF8
 
       - name: Publish GitHub Release
