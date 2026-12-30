@@ -62,12 +62,33 @@ public static class ThemeManager
         string uriStr = dark ? "Themes/DarkTheme.xaml" : "Themes/LightTheme.xaml";
         var nextDict = new ResourceDictionary { Source = new Uri(uriStr, UriKind.Relative) };
 
-        if (_activeThemeDict != null)
-            app.Resources.MergedDictionaries.Remove(_activeThemeDict);
-        else if (app.Resources.MergedDictionaries.Count > 0)
-            app.Resources.MergedDictionaries.Clear();
+        var merged = app.Resources.MergedDictionaries;
+        int replaceIndex = -1;
 
-        app.Resources.MergedDictionaries.Add(nextDict);
+        if (_activeThemeDict != null)
+        {
+            replaceIndex = merged.IndexOf(_activeThemeDict);
+        }
+        else
+        {
+            for (int i = 0; i < merged.Count; i++)
+            {
+                string? src = merged[i].Source?.OriginalString;
+                if (src != null && (src.EndsWith("LightTheme.xaml", StringComparison.OrdinalIgnoreCase)
+                    || src.EndsWith("DarkTheme.xaml", StringComparison.OrdinalIgnoreCase)))
+                {
+                    replaceIndex = i;
+                    break;
+                }
+            }
+        }
+
+        // Preserve Icons.xaml and ControlStyles.xaml while hot-swapping ONLY the color palette dictionary!
+        if (replaceIndex >= 0)
+            merged[replaceIndex] = nextDict;
+        else
+            merged.Insert(0, nextDict);
+
         _activeThemeDict = nextDict;
         IsDarkActive = dark;
         ThemeChanged?.Invoke(null, EventArgs.Empty);

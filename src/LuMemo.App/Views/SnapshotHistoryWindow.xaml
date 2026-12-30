@@ -7,72 +7,91 @@
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="False"
-        Width="560"
-        Height="490"
+        Width="576"
+        Height="504"
         WindowStartupLocation="CenterOwner"
         ResizeMode="CanResizeWithGrip"
         KeyDown="Window_KeyDown">
-    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="14" Padding="2,2,3,4">
-        <Border Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" CornerRadius="12">
+    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="20" Padding="2,2,3,4">
+        <Border Background="{DynamicResource BgWindow}"
+                BorderBrush="{DynamicResource BorderOuter}"
+                BorderThickness="1"
+                CornerRadius="18"
+                ClipToBounds="True">
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+                <Border BorderBrush="{DynamicResource BorderInnerHighlight}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="17,17,0,0"
+                        IsHitTestVisible="False"
+                        Panel.ZIndex="10" />
 
-                <!-- Header -->
-                <Border Grid.Row="0" Padding="14,11" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="×" Width="26" Height="26" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" FontSize="16" Cursor="Hand" Click="CloseButton_Click" />
-                        <StackPanel>
-                            <TextBlock x:Name="HeaderTitleText" Text="🕒 断点快照历史" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" />
-                            <TextBlock x:Name="HeaderSubText" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <!-- Quick Capture New Snapshot Bar -->
-                <Border Grid.Row="1" Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" Padding="12,9">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right"
-                                Content="📸 保存新快照"
-                                Click="CreateSnapshotButton_Click"
-                                Background="#2563EB"
-                                Foreground="White"
-                                BorderThickness="0"
-                                Padding="12,5"
-                                Margin="8,0,0,0"
-                                FontSize="12"
-                                FontWeight="SemiBold"
-                                Cursor="Hand" />
-                        <TextBox x:Name="SnapshotLabelBox"
-                                 Height="29"
-                                 Padding="8,3"
-                                 FontSize="12.5"
-                                 VerticalContentAlignment="Center"
-                                 Background="{DynamicResource BgInput}"
-                                 Foreground="{DynamicResource TextPrimary}"
-                                 CaretBrush="{DynamicResource TextPrimary}"
-                                 BorderBrush="{DynamicResource BorderOuter}"
-                                 BorderThickness="1"
-                                 ToolTip="可选填写快照备注（如：提交评审前 / 压测第2轮）" />
-                    </DockPanel>
-                </Border>
+                    <!-- Header -->
+                    <Border Grid.Row="0" Padding="18,13,14,11" BorderBrush="{DynamicResource BorderSubtle}" BorderThickness="0,0,0,1" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostIconDangerButton}" ToolTip="关闭 (Esc)" Click="CloseButton_Click">
+                                <Path Data="{DynamicResource IconClose}" Stretch="Uniform" Width="11" Height="11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                            </Button>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="{DynamicResource IconHistory}" Stretch="Uniform" Width="15" Height="15" Margin="0,0,8,0" Stroke="{DynamicResource BrandPrimary}" StrokeThickness="1.75" StrokeStartLineCap="Round" StrokeEndLineCap="Round" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="HeaderTitleText" Text="断点快照历史" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock x:Name="HeaderSubText" FontSize="11.5" Foreground="{DynamicResource TextMuted}" Margin="23,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
 
-                <!-- Snapshots List -->
-                <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="14,10">
-                    <StackPanel x:Name="SnapshotsListPanel" />
-                </ScrollViewer>
+                    <!-- Quick Capture New Snapshot Bar -->
+                    <Border Grid.Row="1" Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1" Padding="16,10">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Height="32"
+                                    Padding="13,0"
+                                    Margin="8,0,0,0"
+                                    Click="CreateSnapshotButton_Click">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="{DynamicResource IconCamera}" Stretch="Uniform" Width="12" Height="12" Margin="0,0,5,0" Stroke="#FFFFFF" StrokeThickness="1.7" StrokeLineJoin="Round" VerticalAlignment="Center" />
+                                    <TextBlock Text="保存新快照" VerticalAlignment="Center" />
+                                </StackPanel>
+                            </Button>
+                            <Grid>
+                                <TextBox x:Name="SnapshotLabelBox"
+                                         Style="{StaticResource IosTextBox}"
+                                         Height="32"
+                                         TextChanged="SnapshotLabelBox_TextChanged" />
+                                <TextBlock x:Name="SnapshotLabelPlaceholder"
+                                           Text="输入可选快照备注（如：提交评审前 / 压测第2轮）..."
+                                           FontSize="12"
+                                           Foreground="{DynamicResource TextSubtle}"
+                                           Margin="11,0,8,0"
+                                           VerticalAlignment="Center"
+                                           IsHitTestVisible="False" />
+                            </Grid>
+                        </DockPanel>
+                    </Border>
 
-                <!-- Footer -->
-                <Border Grid.Row="3" Background="{DynamicResource BgFooter}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" CornerRadius="0,0,12,12" Padding="14,8">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="关闭" Click="CloseButton_Click" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Padding="14,4" FontSize="12" Cursor="Hand" />
-                        <TextBlock x:Name="StatusText" Text="回滚任意快照前，当前版本会自动备份至 recovery/ 目录。" Foreground="{DynamicResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
+                    <!-- Snapshots List -->
+                    <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" Padding="16,12">
+                        <StackPanel x:Name="SnapshotsListPanel" />
+                    </ScrollViewer>
+
+                    <!-- Footer -->
+                    <Border Grid.Row="3" Background="{DynamicResource BgFooter}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" CornerRadius="0,0,18,18" Padding="16,10">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Content="关闭" Style="{StaticResource SecondaryButton}" Height="30" Padding="15,0" Click="CloseButton_Click" />
+                            <TextBlock x:Name="StatusText" Text="回滚任意快照前，当前版本会自动备份至 recovery/ 目录。" Foreground="{DynamicResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
             </Grid>
         </Border>
     </Border>

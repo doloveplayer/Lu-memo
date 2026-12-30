@@ -5,7 +5,12 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <!-- Layer 1: Dynamic Theme Palette (hot-swapped in-place by ThemeManager) -->
                 <ResourceDictionary Source="Themes/LightTheme.xaml" />
+                <!-- Layer 2: Crisp 1.5px Vector StreamGeometry Icons -->
+                <ResourceDictionary Source="Themes/Icons.xaml" />
+                <!-- Layer 3: Cupertino Glass Native WPF Control Styles -->
+                <ResourceDictionary Source="Themes/ControlStyles.xaml" />
             </ResourceDictionary.MergedDictionaries>
             <FontFamily x:Key="AppFont">Microsoft YaHei UI, Segoe UI</FontFamily>
             <Style TargetType="Window">

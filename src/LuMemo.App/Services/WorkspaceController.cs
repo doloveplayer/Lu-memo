@@ -351,9 +351,17 @@ public sealed class WorkspaceController : IDisposable
 
     public SaveOutcome SaveNote(NoteDocument doc)
     {
+        string previousFilePath = doc.FilePath;
         var outcome = _store.SaveNote(doc);
         if (outcome.Kind == SaveOutcomeKind.MergedAndSaved)
             ReplaceNoteReference(doc.Id, outcome.Document);
+
+        if (!string.IsNullOrWhiteSpace(previousFilePath)
+            && !string.IsNullOrWhiteSpace(outcome.Document.FilePath)
+            && !string.Equals(previousFilePath, outcome.Document.FilePath, StringComparison.OrdinalIgnoreCase))
+        {
+            RemapPinnedImagesForNoteMove(previousFilePath, outcome.Document.FilePath);
+        }
 
         RefreshDockAndOverview();
         ScheduleNextReminderCheck();
@@ -568,38 +576,95 @@ public sealed class WorkspaceController : IDisposable
 
     public void RenameProject(ProjectConfig project, string newName)
     {
+        string oldFolderDir = Path.Combine(_store.Paths.NotesDirectory, _store.ResolveGroupFolderName(project.Id));
         var movedMap = _store.RenameProjectDirectory(project, newName);
+        string newFolderDir = Path.Combine(_store.Paths.NotesDirectory, _store.ResolveGroupFolderName(project.Id));
+
+        var relocatedNoteIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         if (movedMap.Count > 0)
         {
             foreach (var note in _notes)
             {
                 if (movedMap.TryGetValue(note.FilePath, out var newPath))
+                {
                     note.FilePath = newPath;
+                    relocatedNoteIds.Add(note.Id);
+                }
             }
         }
-        RefreshAllVisualsAfterProjectChange();
+
+        RemapPinnedImagesForDirectoryMove(oldFolderDir, newFolderDir);
+        RefreshAllVisualsAfterProjectChange(relocatedNoteIds);
     }
 
     public void DeleteProject(ProjectConfig project)
     {
+        string oldFolderDir = Path.Combine(_store.Paths.NotesDirectory, _store.ResolveGroupFolderName(project.Id));
+        string draftsDir = _store.GetNotesDirectoryForProject(null);
         var movedMap = _store.DeleteProject(project);
+
+        var relocatedNoteIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var note in _notes)
         {
             if (string.Equals(note.Project, project.Id, StringComparison.OrdinalIgnoreCase))
             {
                 note.Project = null;
                 if (movedMap.TryGetValue(note.FilePath, out var newPath))
+                {
                     note.FilePath = newPath;
+                    relocatedNoteIds.Add(note.Id);
+                }
             }
         }
-        RefreshAllVisualsAfterProjectChange();
+
+        RemapPinnedImagesForDirectoryMove(oldFolderDir, draftsDir);
+        RefreshAllVisualsAfterProjectChange(relocatedNoteIds);
     }
 
-    public void RefreshAllVisualsAfterProjectChange()
+    public void RefreshAllVisualsAfterProjectChange(ISet<string>? relocatedNoteIds = null)
     {
-        foreach (var win in _openWindows.Values)
-            win.RefreshProjectPill();
+        foreach (var (noteId, win) in _openWindows)
+        {
+            var latest = FindNote(noteId);
+            if (latest != null && relocatedNoteIds != null && relocatedNoteIds.Contains(noteId))
+                win.RefreshAfterFilePathRelocated(latest.FilePath, latest.Project);
+            else
+                win.RefreshProjectPill();
+        }
         RefreshDockAndOverview();
+    }
+
+    private void RemapPinnedImagesForNoteMove(string oldNotePath, string newNotePath)
+    {
+        string? oldDir = Path.GetDirectoryName(Path.GetFullPath(oldNotePath));
+        string? newDir = Path.GetDirectoryName(Path.GetFullPath(newNotePath));
+        if (!string.IsNullOrEmpty(oldDir) && !string.IsNullOrEmpty(newDir))
+            RemapPinnedImagesForDirectoryMove(oldDir, newDir);
+    }
+
+    private void RemapPinnedImagesForDirectoryMove(string oldNoteDir, string newNoteDir)
+    {
+        if (_pinnedImages.Count == 0)
+            return;
+
+        string oldAssetsPrefix = Path.GetFullPath(Path.Combine(oldNoteDir, "assets"))
+            .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        string newAssetsDir = Path.GetFullPath(Path.Combine(newNoteDir, "assets"));
+
+        if (string.Equals(oldAssetsPrefix.TrimEnd(Path.DirectorySeparatorChar), newAssetsDir.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
+            return;
+
+        foreach (var pinWin in _pinnedImages)
+        {
+            string fullPin = Path.GetFullPath(pinWin.ImageFullPath);
+            if (!fullPin.StartsWith(oldAssetsPrefix, StringComparison.OrdinalIgnoreCase))
+                continue;
+
+            string relUnderAssets = fullPin[oldAssetsPrefix.Length..];
+            string candidateNew = Path.Combine(newAssetsDir, relUnderAssets);
+            if (File.Exists(candidateNew))
+                pinWin.RemapImagePath(candidateNew);
+        }
     }
 
     public void ArchiveNote(NoteDocument doc)
@@ -869,9 +934,10 @@ public sealed class WorkspaceController : IDisposable
     public void SwitchWorkspaceAndRestart(string newWorkspaceDir, bool isPortable = false)
     {
         string fullNew = Path.GetFullPath(newWorkspaceDir);
-        WorkspaceBootstrap.SaveSelection(fullNew, isPortable);
+        bool effectivePortable = isPortable || WorkspaceBootstrap.IsPortableWorkspacePath(fullNew);
+        WorkspaceBootstrap.SaveSelection(fullNew, effectivePortable);
         if (StartupRegistration.IsEnabled())
-            StartupRegistration.SetEnabled(true, fullNew);
+            StartupRegistration.SetEnabled(true, effectivePortable ? null : fullNew);
 
         string? exePath = Environment.ProcessPath;
         if (string.IsNullOrWhiteSpace(exePath))
@@ -885,7 +951,7 @@ public sealed class WorkspaceController : IDisposable
             Process.Start(new ProcessStartInfo
             {
                 FileName = exePath,
-                Arguments = $"--workspace \"{fullNew}\"",
+                Arguments = effectivePortable ? "" : $"--workspace \"{fullNew}\"",
                 UseShellExecute = true
             });
         }

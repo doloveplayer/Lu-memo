@@ -6,273 +6,436 @@
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="False"
-        Width="560"
-        Height="640"
+        Width="580"
+        Height="650"
         ResizeMode="CanResizeWithGrip"
-        KeyDown="Window_KeyDown">
+        PreviewKeyDown="Window_PreviewKeyDown">
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis" />
-        <Style x:Key="FlatCardItemContainer" TargetType="ListBoxItem">
+        <Style x:Key="SpotlightCardItemContainer" TargetType="ListBoxItem">
             <Setter Property="HorizontalContentAlignment" Value="Stretch" />
             <Setter Property="Padding" Value="0" />
-            <Setter Property="Margin" Value="0" />
+            <Setter Property="Margin" Value="0,0,0,9" />
             <Setter Property="Background" Value="Transparent" />
             <Setter Property="BorderThickness" Value="0" />
             <Setter Property="FocusVisualStyle" Value="{x:Null}" />
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ListBoxItem">
-                        <ContentPresenter />
+                        <Border x:Name="SelectionHalo"
+                                CornerRadius="15"
+                                BorderThickness="1.5"
+                                BorderBrush="Transparent">
+                            <ContentPresenter />
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="SelectionHalo" Property="BorderBrush" Value="{DynamicResource BrandPrimary}" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
         </Style>
     </Window.Resources>
 
+    <!-- Cupertino Glass Outer Shadow (20) + Main Card (18) -->
     <Border Margin="6"
             Background="{DynamicResource ShadowOuter}"
-            CornerRadius="14"
+            CornerRadius="20"
             Padding="2,2,3,4">
-    <Border Background="{DynamicResource BgWindow}"
-            BorderBrush="{DynamicResource BorderOuter}"
-            BorderThickness="1"
-            CornerRadius="12">
+        <Border Background="{DynamicResource BgWindow}"
+                BorderBrush="{DynamicResource BorderOuter}"
+                BorderThickness="1"
+                CornerRadius="18"
+                ClipToBounds="True">
+            <Grid>
+                <!-- Subtle 1px Top Inner Highlight -->
+                <Border BorderBrush="{DynamicResource BorderInnerHighlight}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="17,17,0,0"
+                        IsHitTestVisible="False"
+                        Panel.ZIndex="10" />
 
-        <Grid>
-            <Grid.RowDefinitions>
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="Auto" />
-                <RowDefinition Height="*" />
-                <RowDefinition Height="Auto" />
-            </Grid.RowDefinitions>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-            <!-- Search Bar + Quick Create Buttons -->
-            <Border Grid.Row="0"
-                    Padding="12,11"
-                    BorderBrush="{DynamicResource BorderDefault}"
-                    BorderThickness="0,0,0,1"
-                    MouseLeftButtonDown="TopBar_MouseLeftButtonDown">
-                <DockPanel>
-                    <Button DockPanel.Dock="Right"
-                            Content="×"
-                            Width="28" Height="32"
-                            Margin="6,0,0,0"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="{DynamicResource TextMuted}"
-                            FontSize="16"
-                            Cursor="Hand"
-                            Click="CloseButton_Click" />
-                    <Button DockPanel.Dock="Right"
-                            Content="+ 断点"
-                            Height="32"
-                            Padding="10,0"
-                            Margin="6,0,0,0"
-                            Background="#2563EB"
-                            Foreground="White"
-                            BorderThickness="0"
-                            FontSize="12"
-                            FontWeight="SemiBold"
-                            Cursor="Hand"
-                            Click="NewCheckpointButton_Click" />
-                    <Button DockPanel.Dock="Right"
-                            Content="+ 草稿"
-                            Height="32"
-                            Padding="10,0"
-                            Margin="6,0,0,0"
+                    <!-- Row 0: Spotlight 38px Capsule Search Bar + Quick Actions -->
+                    <Border Grid.Row="0"
+                            Padding="14,13,12,10"
                             Background="{DynamicResource BgWindow}"
-                            Foreground="{DynamicResource TextSecondary}"
-                            BorderBrush="{DynamicResource BorderDefault}"
-                            BorderThickness="1"
-                            FontSize="12"
-                            FontWeight="SemiBold"
-                            Cursor="Hand"
-                            Click="NewDraftButton_Click" />
-
-                    <Border Background="{DynamicResource BgInput}" BorderBrush="{DynamicResource AccentBorder}" BorderThickness="1.5" CornerRadius="8" Padding="8,0">
+                            MouseLeftButtonDown="TopBar_MouseLeftButtonDown">
                         <DockPanel>
-                            <TextBlock Text="🔍" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource TextMuted}" />
-                            <TextBox x:Name="SearchBox"
-                                     Height="30"
-                                     Background="Transparent"
-                                     BorderThickness="0"
-                                     VerticalContentAlignment="Center"
-                                     FontSize="12.5"
-                                     Foreground="{DynamicResource TextPrimary}"
-                                     TextChanged="SearchBox_TextChanged" />
+                            <Button DockPanel.Dock="Right"
+                                    Style="{StaticResource GhostIconDangerButton}"
+                                    Margin="6,0,0,0"
+                                    ToolTip="关闭总览 (Esc)"
+                                    Click="CloseButton_Click">
+                                <Path Data="{DynamicResource IconClose}"
+                                      Stretch="Uniform"
+                                      Width="11" Height="11"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Button>
+
+                            <Button DockPanel.Dock="Right"
+                                    Content="+ 新建"
+                                    Style="{StaticResource PrimaryButton}"
+                                    Height="36"
+                                    Padding="12,0"
+                                    Margin="6,0,0,0"
+                                    Click="NewNoteButton_Click" />
+
+                            <Button DockPanel.Dock="Right"
+                                    Content="+ 草稿"
+                                    Style="{StaticResource SecondaryButton}"
+                                    Height="36"
+                                    Padding="11,0"
+                                    Margin="8,0,0,0"
+                                    Click="NewDraftButton_Click" />
+
+                            <!-- 38px Spotlight Capsule Search Field -->
+                            <Border x:Name="SearchCapsule"
+                                    Height="38"
+                                    Background="{DynamicResource BgInput}"
+                                    BorderBrush="{DynamicResource BorderOuter}"
+                                    BorderThickness="1"
+                                    CornerRadius="11"
+                                    Padding="11,0,6,0">
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="Auto" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <Path Grid.Column="0"
+                                          Data="{DynamicResource IconSearch}"
+                                          Stretch="Uniform"
+                                          Width="14" Height="14"
+                                          Margin="0,0,8,0"
+                                          Stroke="{DynamicResource TextMuted}"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          VerticalAlignment="Center" />
+
+                                    <Grid Grid.Column="1" VerticalAlignment="Center">
+                                        <TextBlock x:Name="SearchPlaceholder"
+                                                   Text="搜索标题、待办、状态或项目..."
+                                                   FontSize="13"
+                                                   Foreground="{DynamicResource TextSubtle}"
+                                                   VerticalAlignment="Center"
+                                                   IsHitTestVisible="False" />
+                                        <TextBox x:Name="SearchBox"
+                                                 Background="Transparent"
+                                                 BorderThickness="0"
+                                                 VerticalContentAlignment="Center"
+                                                 FontSize="13"
+                                                 Foreground="{DynamicResource TextPrimary}"
+                                                 CaretBrush="{DynamicResource TextPrimary}"
+                                                 GotFocus="SearchBox_GotFocus"
+                                                 LostFocus="SearchBox_LostFocus"
+                                                 TextChanged="SearchBox_TextChanged" />
+                                    </Grid>
+
+                                    <Button x:Name="ClearSearchButton"
+                                            Grid.Column="2"
+                                            Visibility="Collapsed"
+                                            Width="22" Height="22"
+                                            Style="{StaticResource GhostIconButton}"
+                                            ToolTip="清空搜索"
+                                            Click="ClearSearchButton_Click">
+                                        <Path Data="{DynamicResource IconClose}"
+                                              Stretch="Uniform"
+                                              Width="9" Height="9"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.9"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round" />
+                                    </Button>
+                                </Grid>
+                            </Border>
                         </DockPanel>
                     </Border>
-                </DockPanel>
-            </Border>
 
-            <!-- Quick Filter Pills -->
-            <Border Grid.Row="1"
-                    Background="{DynamicResource BgSubtle}"
-                    BorderBrush="{DynamicResource BorderSubtle}"
-                    BorderThickness="0,0,0,1"
-                    Padding="12,8">
-                <WrapPanel x:Name="FilterPanel" />
-            </Border>
+                    <!-- Row 1: iOS Segmented Control Filter Trough -->
+                    <Border Grid.Row="1"
+                            Padding="14,0,14,11"
+                            Background="{DynamicResource BgWindow}"
+                            BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="0,0,0,1">
+                        <Border Background="{DynamicResource BgSubtle}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="3">
+                            <UniformGrid x:Name="FilterPanel" Rows="1" />
+                        </Border>
+                    </Border>
 
-            <!-- Virtualized Cards List (handles 100+ notes smoothly with lazy on-demand context menus) -->
-            <Grid Grid.Row="2">
-                <ListBox x:Name="CardsListBox"
-                         Background="Transparent"
-                         BorderThickness="0"
-                         Padding="12,10,12,6"
-                         ItemContainerStyle="{StaticResource FlatCardItemContainer}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         ScrollViewer.VerticalScrollBarVisibility="Auto"
-                         ScrollViewer.CanContentScroll="True"
-                         VirtualizingPanel.IsVirtualizing="True"
-                         VirtualizingPanel.VirtualizationMode="Recycling"
-                         VirtualizingPanel.ScrollUnit="Pixel">
-                    <ListBox.ItemTemplate>
-                        <DataTemplate>
-                            <Border Background="{Binding CardBg}"
-                                    BorderBrush="{Binding CardBorder}"
-                                    BorderThickness="1"
-                                    CornerRadius="10"
-                                    Padding="12,10"
-                                    Margin="0,0,0,9"
-                                    Cursor="Hand"
-                                    Tag="{Binding NoteId}"
-                                    ContextMenuOpening="Card_ContextMenuOpening"
-                                    MouseLeftButtonUp="Card_MouseLeftButtonUp">
-                                <Border.ContextMenu>
-                                    <ContextMenu />
-                                </Border.ContextMenu>
-                                <StackPanel>
-                                    <!-- Row 1: Title + Badges + Status Pill -->
-                                    <DockPanel Margin="0,0,0,5">
-                                        <Button DockPanel.Dock="Right"
-                                                Content="{Binding StatusPillText}"
-                                                FontSize="11"
-                                                FontWeight="SemiBold"
-                                                Foreground="{Binding StatusFg}"
-                                                Background="{Binding StatusBg}"
-                                                BorderBrush="{Binding StatusBorder}"
-                                                BorderThickness="1"
-                                                Padding="8,2"
-                                                Cursor="Hand"
-                                                Tag="{Binding NoteId}"
-                                                Click="StatusPill_Click" />
+                    <!-- Row 2: Virtualized Spotlight Cards List -->
+                    <Grid Grid.Row="2" Background="{DynamicResource BgSubtle}">
+                        <ListBox x:Name="CardsListBox"
+                                 Background="Transparent"
+                                 BorderThickness="0"
+                                 Padding="14,11,14,6"
+                                 ItemContainerStyle="{StaticResource SpotlightCardItemContainer}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.CanContentScroll="True"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling"
+                                 VirtualizingPanel.ScrollUnit="Pixel">
+                            <ListBox.ItemTemplate>
+                                <DataTemplate>
+                                    <Border x:Name="CardRoot"
+                                            Background="{Binding CardBg}"
+                                            BorderBrush="{Binding CardBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="14"
+                                            ClipToBounds="True"
+                                            Cursor="Hand"
+                                            Tag="{Binding NoteId}"
+                                            ContextMenuOpening="Card_ContextMenuOpening"
+                                            MouseLeftButtonUp="Card_MouseLeftButtonUp">
+                                        <Border.ContextMenu>
+                                            <ContextMenu />
+                                        </Border.ContextMenu>
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="3.5" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
 
-                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                                            <TextBlock Text="{Binding Title}"
-                                                       FontSize="13.5"
-                                                       FontWeight="Bold"
-                                                       Foreground="{DynamicResource TextPrimary}"
-                                                       VerticalAlignment="Center" />
+                                            <!-- Left 3.5px Project Color Accent Bar -->
+                                            <Border Grid.Column="0" Background="{Binding ProjectAccentBrush}" />
 
-                                            <Border Visibility="{Binding HasExternalUpdate, Converter={StaticResource BoolToVis}}"
-                                                    Background="{DynamicResource AccentBg}"
-                                                    CornerRadius="9"
-                                                    Padding="7,1"
-                                                    Margin="8,0,0,0">
-                                                <TextBlock Text="● 外部已更新"
-                                                           Foreground="{DynamicResource AccentText}"
-                                                           FontSize="10.5"
-                                                           FontWeight="SemiBold" />
-                                            </Border>
+                                            <StackPanel Grid.Column="1" Margin="12,10,12,10">
+                                                <!-- B7: Grid Top Row prevents long titles from ever pushing badges off-screen -->
+                                                <Grid Margin="0,0,0,6">
+                                                    <Grid.ColumnDefinitions>
+                                                        <ColumnDefinition Width="*" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                        <ColumnDefinition Width="Auto" />
+                                                    </Grid.ColumnDefinitions>
 
-                                            <Border Visibility="{Binding IsOverdue, Converter={StaticResource BoolToVis}}"
-                                                    Background="#FEE2E2"
-                                                    BorderBrush="#FECACA"
-                                                    BorderThickness="1"
-                                                    CornerRadius="5"
-                                                    Padding="6,1"
-                                                    Margin="8,0,0,0"
-                                                    Cursor="Hand"
-                                                    Tag="{Binding NoteId}"
-                                                    ToolTip="点击快速推迟或完成此提醒"
-                                                    MouseLeftButtonUp="OverdueBadge_MouseLeftButtonUp">
-                                                <TextBlock Text="⏰ 已到期"
-                                                           Foreground="#B91C1C"
-                                                           FontSize="10.5"
-                                                           FontWeight="SemiBold" />
-                                            </Border>
-                                        </StackPanel>
-                                    </DockPanel>
+                                                    <TextBlock Grid.Column="0"
+                                                               Text="{Binding Title}"
+                                                               FontSize="13.5"
+                                                               FontWeight="Bold"
+                                                               Foreground="{DynamicResource TextPrimary}"
+                                                               TextTrimming="CharacterEllipsis"
+                                                               VerticalAlignment="Center"
+                                                               Margin="0,0,8,0" />
 
-                                    <!-- Row 2: Smart Preview -->
-                                    <TextBlock Text="{Binding PreviewText}"
-                                               Visibility="{Binding HasPreview, Converter={StaticResource BoolToVis}}"
-                                               FontSize="12.5"
-                                               Foreground="{DynamicResource TextBody}"
-                                               TextTrimming="CharacterEllipsis"
-                                               Margin="0,0,0,5" />
+                                                    <!-- External Update Pill -->
+                                                    <Border Grid.Column="1"
+                                                            Visibility="{Binding HasExternalUpdate, Converter={StaticResource BoolToVis}}"
+                                                            Background="{DynamicResource AccentBg}"
+                                                            BorderBrush="{DynamicResource AccentBorder}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="6,1.5"
+                                                            Margin="0,0,6,0"
+                                                            VerticalAlignment="Center">
+                                                        <TextBlock Text="外部更新"
+                                                                   Foreground="{DynamicResource AccentText}"
+                                                                   FontSize="10"
+                                                                   FontWeight="SemiBold" />
+                                                    </Border>
 
-                                    <!-- Row 3: Meta Footer -->
-                                    <DockPanel>
-                                        <TextBlock DockPanel.Dock="Right"
-                                                   Text="{Binding RightMeta}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource TextMuted}" />
-                                        <TextBlock Text="{Binding LeftMeta}"
-                                                   FontSize="11"
-                                                   Foreground="{DynamicResource TextMuted}"
-                                                   TextTrimming="CharacterEllipsis" />
-                                    </DockPanel>
-                                </StackPanel>
-                            </Border>
-                        </DataTemplate>
-                    </ListBox.ItemTemplate>
-                </ListBox>
+                                                    <!-- B5: Semantic Danger Overdue Badge -->
+                                                    <Border Grid.Column="2"
+                                                            Visibility="{Binding IsOverdue, Converter={StaticResource BoolToVis}}"
+                                                            Background="{DynamicResource DangerBg}"
+                                                            BorderBrush="{DynamicResource DangerBorder}"
+                                                            BorderThickness="1"
+                                                            CornerRadius="6"
+                                                            Padding="6,1.5"
+                                                            Margin="0,0,6,0"
+                                                            VerticalAlignment="Center"
+                                                            Cursor="Hand"
+                                                            Tag="{Binding NoteId}"
+                                                            ToolTip="点击快速推迟或完成此提醒"
+                                                            MouseLeftButtonUp="OverdueBadge_MouseLeftButtonUp">
+                                                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                            <Path Data="{DynamicResource IconClock}"
+                                                                  Stretch="Uniform"
+                                                                  Width="10" Height="10"
+                                                                  Margin="0,0,3.5,0"
+                                                                  Stroke="{DynamicResource DangerText}"
+                                                                  StrokeThickness="1.8"
+                                                                  VerticalAlignment="Center" />
+                                                            <TextBlock Text="已到期"
+                                                                       Foreground="{DynamicResource DangerText}"
+                                                                       FontSize="10"
+                                                                       FontWeight="SemiBold" />
+                                                        </StackPanel>
+                                                    </Border>
 
-                <TextBlock x:Name="EmptyStateText"
-                           Visibility="Collapsed"
-                           Text="没有匹配的便笺，可点击右上角「+ 草稿」或「+ 断点」新建。"
-                           Foreground="{DynamicResource TextSubtle}"
-                           FontSize="12.5"
-                           HorizontalAlignment="Center"
-                           VerticalAlignment="Top"
-                           Margin="0,56,0,0" />
+                                                    <!-- Dual-Theme Status Pill -->
+                                                    <Button Grid.Column="3"
+                                                            Height="22"
+                                                            Padding="8,0"
+                                                            Foreground="{Binding StatusFg}"
+                                                            Background="{Binding StatusBg}"
+                                                            BorderBrush="{Binding StatusBorder}"
+                                                            BorderThickness="1"
+                                                            FontSize="10.5"
+                                                            FontWeight="SemiBold"
+                                                            Cursor="Hand"
+                                                            VerticalAlignment="Center"
+                                                            Tag="{Binding NoteId}"
+                                                            Click="StatusPill_Click">
+                                                        <Button.Template>
+                                                            <ControlTemplate TargetType="Button">
+                                                                <Border x:Name="PillRoot"
+                                                                        Background="{TemplateBinding Background}"
+                                                                        BorderBrush="{TemplateBinding BorderBrush}"
+                                                                        BorderThickness="{TemplateBinding BorderThickness}"
+                                                                        CornerRadius="11"
+                                                                        Padding="{TemplateBinding Padding}">
+                                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                                        <Ellipse Width="6" Height="6" Fill="{Binding StatusDot}" Margin="0,0,4.5,0" VerticalAlignment="Center" />
+                                                                        <TextBlock Text="{Binding StatusPillText}" VerticalAlignment="Center" />
+                                                                    </StackPanel>
+                                                                </Border>
+                                                                <ControlTemplate.Triggers>
+                                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                                        <Setter TargetName="PillRoot" Property="Opacity" Value="0.85" />
+                                                                    </Trigger>
+                                                                </ControlTemplate.Triggers>
+                                                            </ControlTemplate>
+                                                        </Button.Template>
+                                                    </Button>
+                                                </Grid>
+
+                                                <!-- Row 2: Smart Preview -->
+                                                <TextBlock Text="{Binding PreviewText}"
+                                                           Visibility="{Binding HasPreview, Converter={StaticResource BoolToVis}}"
+                                                           FontSize="12.5"
+                                                           Foreground="{DynamicResource TextSecondary}"
+                                                           TextTrimming="CharacterEllipsis"
+                                                           Margin="0,0,0,6" />
+
+                                                <!-- Row 3: Meta Footer -->
+                                                <DockPanel>
+                                                    <TextBlock DockPanel.Dock="Right"
+                                                               Text="{Binding RightMeta}"
+                                                               FontSize="11"
+                                                               Foreground="{DynamicResource TextMuted}" />
+                                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                                        <Ellipse Width="6" Height="6" Fill="{Binding ProjectAccentBrush}" Margin="0,0,5,0" VerticalAlignment="Center" />
+                                                        <TextBlock Text="{Binding LeftMeta}"
+                                                                   FontSize="11"
+                                                                   Foreground="{DynamicResource TextMuted}"
+                                                                   TextTrimming="CharacterEllipsis" />
+                                                    </StackPanel>
+                                                </DockPanel>
+                                            </StackPanel>
+                                        </Grid>
+                                    </Border>
+                                    <DataTemplate.Triggers>
+                                        <Trigger SourceName="CardRoot" Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="CardRoot" Property="BorderBrush" Value="{DynamicResource BorderOuter}" />
+                                        </Trigger>
+                                    </DataTemplate.Triggers>
+                                </DataTemplate>
+                            </ListBox.ItemTemplate>
+                        </ListBox>
+
+                        <TextBlock x:Name="EmptyStateText"
+                                   Visibility="Collapsed"
+                                   Text="没有匹配的便笺，可点击右上角「+ 草稿」或「+ 新建」开始记录。"
+                                   Foreground="{DynamicResource TextSubtle}"
+                                   FontSize="12.5"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Top"
+                                   Margin="0,64,0,0" />
+                    </Grid>
+
+                    <!-- Row 3: Footer Hints & Vector Utilities -->
+                    <Border Grid.Row="3"
+                            Background="{DynamicResource BgFooter}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="0,0,18,18"
+                            Padding="14,7">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Style="{StaticResource GhostButton}"
+                                        Padding="7,3"
+                                        Margin="0,0,4,0"
+                                        ToolTip="管理项目、归档库、回收站与备份清理"
+                                        Click="OpenManagerButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="{DynamicResource IconLayers}"
+                                              Stretch="Uniform"
+                                              Width="12" Height="12"
+                                              Margin="0,0,4,0"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.65"
+                                              StrokeLineJoin="Round"
+                                              VerticalAlignment="Center" />
+                                        <TextBlock Text="管理" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Style="{StaticResource GhostButton}"
+                                        Padding="7,3"
+                                        Margin="0,0,4,0"
+                                        ToolTip="主题、开机自启、边缘悬停与快捷键"
+                                        Click="OpenSettingsButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="{DynamicResource IconSettings}"
+                                              Stretch="Uniform"
+                                              Width="12" Height="12"
+                                              Margin="0,0,4,0"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.65"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              VerticalAlignment="Center" />
+                                        <TextBlock Text="设置" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+
+                                <Button Style="{StaticResource GhostButton}"
+                                        Foreground="{DynamicResource AccentText}"
+                                        Padding="7,3"
+                                        ToolTip="打开本地工作区目录"
+                                        Click="OpenWorkspaceButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path Data="{DynamicResource IconFolder}"
+                                              Stretch="Uniform"
+                                              Width="12" Height="12"
+                                              Margin="0,0,4,0"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.65"
+                                              StrokeLineJoin="Round"
+                                              VerticalAlignment="Center" />
+                                        <TextBlock Text="目录" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
+                            </StackPanel>
+
+                            <TextBlock Text="↑/↓ 选择 · Enter 打开 · 右键卡片操作 · Esc 关闭"
+                                       Foreground="{DynamicResource TextMuted}"
+                                       FontSize="11"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                </Grid>
             </Grid>
-
-            <!-- Footer Hints & Utilities -->
-            <Border Grid.Row="3"
-                    Background="{DynamicResource BgFooter}"
-                    BorderBrush="{DynamicResource BorderDefault}"
-                    BorderThickness="0,1,0,0"
-                    CornerRadius="0,0,12,12"
-                    Padding="12,7">
-                <DockPanel>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Button Content="🗂 管理"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="{DynamicResource TextSecondary}"
-                                FontSize="11.5"
-                                Margin="0,0,10,0"
-                                Cursor="Hand"
-                                ToolTip="管理项目、归档库、回收站与备份清理"
-                                Click="OpenManagerButton_Click" />
-                        <Button Content="⚙ 设置"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="{DynamicResource TextSecondary}"
-                                FontSize="11.5"
-                                Margin="0,0,10,0"
-                                Cursor="Hand"
-                                ToolTip="主题、开机自启、边缘悬停与快捷键"
-                                Click="OpenSettingsButton_Click" />
-                        <Button Content="目录"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="{DynamicResource AccentText}"
-                                FontSize="11.5"
-                                Cursor="Hand"
-                                ToolTip="打开本地工作区目录"
-                                Click="OpenWorkspaceButton_Click" />
-                    </StackPanel>
-                    <TextBlock Text="单击状态直改 · 右键卡片归档/提醒/导出 · Esc 关闭"
-                               Foreground="{DynamicResource TextMuted}"
-                               FontSize="11"
-                               VerticalAlignment="Center" />
-                </DockPanel>
-            </Border>
-        </Grid>
-    </Border>
+        </Border>
     </Border>
 </Window>

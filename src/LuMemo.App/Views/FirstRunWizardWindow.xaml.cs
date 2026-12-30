@@ -1,6 +1,7 @@
 using System.IO;
 using System.Windows;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using LuMemo.App.Services;
 using LuMemo.Core.Storage;
@@ -21,13 +22,39 @@ public partial class FirstRunWizardWindow : Window
         PortablePathPreview.Text = _portablePath;
 
         LoadBrandIcon();
+        UpdateThemeToggleVisual();
         UpdateModeCardVisuals();
+
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
     public string SelectedWorkspacePath { get; private set; } = "";
     public bool IsPortableSelected { get; private set; }
     public bool CreateStarterNotes { get; private set; } = true;
     public bool EnableAutoStart { get; private set; }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        UpdateThemeToggleVisual();
+        UpdateModeCardVisuals();
+    }
+
+    private void UpdateThemeToggleVisual()
+    {
+        if (ThemeToggleLabel == null || ThemeToggleIcon == null)
+            return;
+
+        bool dark = ThemeManager.IsDarkActive;
+        ThemeToggleLabel.Text = dark ? "浅色" : "深色";
+        if (TryFindResource(dark ? "IconSun" : "IconMoon") is Geometry geo)
+            ThemeToggleIcon.Data = geo;
+    }
+
+    private void ThemeToggleButton_Click(object sender, RoutedEventArgs e)
+    {
+        ThemeManager.Apply(ThemeManager.IsDarkActive ? "light" : "dark");
+    }
 
     private void LoadBrandIcon()
     {
@@ -47,21 +74,20 @@ public partial class FirstRunWizardWindow : Window
             return;
 
         bool custom = CustomModeRadio.IsChecked == true;
-        CustomModeCard.Background = custom
-            ? ThemeManager.GetBrush("AccentBg", "#EFF6FF")
-            : ThemeManager.GetBrush("BgSubtle", "#FAFBFD");
-        CustomModeCard.BorderBrush = custom
-            ? ThemeManager.GetBrush("AccentBorder", "#93C5FD")
-            : ThemeManager.GetBrush("BorderDefault", "#E2E8F0");
-        CustomPathRow.Opacity = custom ? 1.0 : 0.55;
+        var accentBg = ThemeManager.GetBrush("AccentBg", "#E8F2FF");
+        var brandPrimary = ThemeManager.GetBrush("BrandPrimary", "#007AFF");
+        var idleBg = ThemeManager.GetBrush("BgSubtle", "#F2F2F7");
+        var idleBorder = ThemeManager.GetBrush("BorderDefault", "#E5E5EA");
+
+        CustomModeCard.Background = custom ? accentBg : idleBg;
+        CustomModeCard.BorderBrush = custom ? brandPrimary : idleBorder;
+        CustomModeCard.BorderThickness = new Thickness(custom ? 1.5 : 1);
+        CustomPathRow.Opacity = custom ? 1.0 : 0.52;
         CustomPathRow.IsEnabled = custom;
 
-        PortableModeCard.Background = !custom
-            ? ThemeManager.GetBrush("AccentBg", "#EFF6FF")
-            : ThemeManager.GetBrush("BgSubtle", "#FAFBFD");
-        PortableModeCard.BorderBrush = !custom
-            ? ThemeManager.GetBrush("AccentBorder", "#93C5FD")
-            : ThemeManager.GetBrush("BorderDefault", "#E2E8F0");
+        PortableModeCard.Background = !custom ? accentBg : idleBg;
+        PortableModeCard.BorderBrush = !custom ? brandPrimary : idleBorder;
+        PortableModeCard.BorderThickness = new Thickness(!custom ? 1.5 : 1);
     }
 
     private void ModeRadio_Checked(object sender, RoutedEventArgs e) => UpdateModeCardVisuals();
@@ -135,7 +161,12 @@ public partial class FirstRunWizardWindow : Window
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e) => DialogResult = false;
-    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e) => DragMove();
+
+    private void Header_MouseLeftButtonDown(object sender, MouseButtonEventArgs e)
+    {
+        if (e.OriginalSource is not System.Windows.Controls.Button)
+            DragMove();
+    }
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {

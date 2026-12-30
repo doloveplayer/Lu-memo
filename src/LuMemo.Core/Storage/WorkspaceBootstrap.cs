@@ -46,6 +46,16 @@ public static class WorkspaceBootstrap
         return Path.Combine(root, "WorkNotes");
     }
 
+    public static bool IsPortableWorkspacePath(string? workspacePath, string? baseDir = null)
+    {
+        if (string.IsNullOrWhiteSpace(workspacePath))
+            return false;
+
+        string normalized = Path.GetFullPath(workspacePath).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        string portable = Path.GetFullPath(GetPortableWorkspacePath(baseDir)).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
+        return string.Equals(normalized, portable, StringComparison.OrdinalIgnoreCase);
+    }
+
     public static string GetDefaultCustomWorkspacePath() =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "LuMemo");
 

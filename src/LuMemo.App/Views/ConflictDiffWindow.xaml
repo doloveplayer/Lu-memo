@@ -7,8 +7,8 @@
         Background="Transparent"
         Topmost="True"
         ShowInTaskbar="False"
-        Width="820"
-        Height="560"
+        Width="840"
+        Height="576"
         MinWidth="600"
         MinHeight="380"
         WindowStartupLocation="CenterOwner"
@@ -33,9 +33,9 @@
 
         <DataTemplate x:Key="DiffLineTemplate">
             <Border Background="{Binding Background}">
-                <Grid MinHeight="20">
+                <Grid MinHeight="21">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="40" />
+                        <ColumnDefinition Width="42" />
                         <ColumnDefinition Width="*" />
                     </Grid.ColumnDefinitions>
                     <TextBlock Grid.Column="0"
@@ -45,106 +45,123 @@
                                Foreground="{DynamicResource TextSubtle}"
                                HorizontalAlignment="Right"
                                VerticalAlignment="Center"
-                               Margin="0,0,8,0" />
+                               Margin="0,0,9,0" />
                     <TextBlock Grid.Column="1"
                                Text="{Binding Text}"
                                FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
                                FontSize="12"
                                Foreground="{DynamicResource TextBody}"
                                VerticalAlignment="Center"
-                               Padding="2,1,8,1" />
+                               Padding="2,1.5,10,1.5" />
                 </Grid>
             </Border>
         </DataTemplate>
     </Window.Resources>
 
-    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="14" Padding="2,2,3,4">
-        <Border Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" CornerRadius="12">
+    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="20" Padding="2,2,3,4">
+        <Border Background="{DynamicResource BgWindow}"
+                BorderBrush="{DynamicResource BorderOuter}"
+                BorderThickness="1"
+                CornerRadius="18"
+                ClipToBounds="True">
             <Grid>
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="Auto" />
-                    <RowDefinition Height="*" />
-                    <RowDefinition Height="Auto" />
-                </Grid.RowDefinitions>
+                <Border BorderBrush="{DynamicResource BorderInnerHighlight}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="17,17,0,0"
+                        IsHitTestVisible="False"
+                        Panel.ZIndex="10" />
 
-                <!-- Header -->
-                <Border Grid.Row="0" Background="{DynamicResource ConflictBg}" BorderBrush="{DynamicResource ConflictBorder}" BorderThickness="0,0,0,1" CornerRadius="12,12,0,0" Padding="14,10" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                    <DockPanel>
-                        <Button DockPanel.Dock="Right" Content="×" Width="26" Height="26" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource ConflictText}" FontSize="16" Cursor="Hand" Click="CancelButton_Click" />
-                        <StackPanel>
-                            <TextBlock x:Name="TitleText" Text="⚠️ 冲突版本差异对比" FontSize="14" FontWeight="Bold" Foreground="{DynamicResource ConflictText}" />
-                            <TextBlock x:Name="DiffSummaryText" Text="正在后台比对差异..." FontSize="11.5" Foreground="{DynamicResource ConflictText}" Opacity="0.88" Margin="0,2,0,0" />
-                        </StackPanel>
-                    </DockPanel>
-                </Border>
+                <Grid>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
 
-                <!-- Column Titles -->
-                <Grid Grid.Row="1" Background="{DynamicResource BgSubtle}">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="1" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" Padding="12,6" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1">
-                        <TextBlock x:Name="LeftHeaderText" Text="我的本地版本（未保存编辑）" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}" />
+                    <!-- Header -->
+                    <Border Grid.Row="0" Background="{DynamicResource WarningBg}" BorderBrush="{DynamicResource WarningBorder}" BorderThickness="0,0,0,1" CornerRadius="18,18,0,0" Padding="16,12" MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                        <DockPanel>
+                            <Button DockPanel.Dock="Right" Style="{StaticResource GhostIconDangerButton}" ToolTip="关闭 (Esc)" Click="CancelButton_Click">
+                                <Path Data="{DynamicResource IconClose}" Stretch="Uniform" Width="11" Height="11" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.8" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                            </Button>
+                            <StackPanel>
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <Path Data="{DynamicResource IconWarning}" Stretch="Uniform" Width="15" Height="15" Margin="0,0,7,0" Stroke="{DynamicResource WarningText}" StrokeThickness="1.8" StrokeLineJoin="Round" VerticalAlignment="Center" />
+                                    <TextBlock x:Name="TitleText" Text="冲突版本差异对比" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource WarningText}" VerticalAlignment="Center" />
+                                </StackPanel>
+                                <TextBlock x:Name="DiffSummaryText" Text="正在后台比对差异..." FontSize="11.5" Foreground="{DynamicResource WarningText}" Opacity="0.86" Margin="22,2,0,0" />
+                            </StackPanel>
+                        </DockPanel>
                     </Border>
-                    <Border Grid.Column="1" Background="{DynamicResource BorderDefault}" />
-                    <Border Grid.Column="2" Padding="12,6" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1">
-                        <TextBlock x:Name="RightHeaderText" Text="磁盘外部版本（外部编辑器 / Agent 写入）" FontSize="12" FontWeight="SemiBold" Foreground="#16A34A" />
+
+                    <!-- Column Titles -->
+                    <Grid Grid.Row="1" Background="{DynamicResource BgSubtle}">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Border Grid.Column="0" Padding="14,7" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1">
+                            <TextBlock x:Name="LeftHeaderText" Text="我的本地版本（未保存编辑）" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource AccentText}" />
+                        </Border>
+                        <Border Grid.Column="1" Background="{DynamicResource BorderDefault}" />
+                        <Border Grid.Column="2" Padding="14,7" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,0,0,1">
+                            <TextBlock x:Name="RightHeaderText" Text="磁盘外部版本（外部编辑器 / Agent 写入）" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource SuccessColor}" />
+                        </Border>
+                    </Grid>
+
+                    <!-- Virtualized Side-by-Side Synchronized Diff Panes -->
+                    <Grid Grid.Row="2">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="1" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+
+                        <ListBox x:Name="LeftDiffList"
+                                 Grid.Column="0"
+                                 Background="{DynamicResource BgRaw}"
+                                 BorderThickness="0"
+                                 Padding="0,5"
+                                 ItemContainerStyle="{StaticResource DiffLineItemContainer}"
+                                 ItemTemplate="{StaticResource DiffLineTemplate}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.CanContentScroll="True"
+                                 ScrollViewer.ScrollChanged="LeftDiffList_ScrollChanged"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling" />
+
+                        <Border Grid.Column="1" Background="{DynamicResource BorderDefault}" />
+
+                        <ListBox x:Name="RightDiffList"
+                                 Grid.Column="2"
+                                 Background="{DynamicResource BgRaw}"
+                                 BorderThickness="0"
+                                 Padding="0,5"
+                                 ItemContainerStyle="{StaticResource DiffLineItemContainer}"
+                                 ItemTemplate="{StaticResource DiffLineTemplate}"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Auto"
+                                 ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ScrollViewer.CanContentScroll="True"
+                                 ScrollViewer.ScrollChanged="RightDiffList_ScrollChanged"
+                                 VirtualizingPanel.IsVirtualizing="True"
+                                 VirtualizingPanel.VirtualizationMode="Recycling" />
+                    </Grid>
+
+                    <!-- Footer Resolution Actions -->
+                    <Border Grid.Row="3" Background="{DynamicResource BgFooter}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" CornerRadius="0,0,18,18" Padding="16,10">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button x:Name="CancelBtn" Content="暂不处理" Style="{StaticResource SecondaryButton}" Height="32" Padding="13,0" Margin="0,0,8,0" Click="CancelButton_Click" />
+                                <Button x:Name="UseExternalBtn" Content="采用外部版本" Style="{StaticResource AccentTintedButton}" Height="32" Padding="14,0" Margin="0,0,8,0" Click="UseExternal_Click" />
+                                <Button x:Name="KeepLocalBtn" Content="保留我的版本" Style="{StaticResource PrimaryButton}" Height="32" Padding="14,0" Click="KeepLocal_Click" />
+                            </StackPanel>
+                            <TextBlock x:Name="FooterHintText" Text="未选中的另一份版本会自动备份至 recovery/ 目录，确保零丢失。" Foreground="{DynamicResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" />
+                        </DockPanel>
                     </Border>
                 </Grid>
-
-                <!-- Virtualized Side-by-Side Synchronized Diff Panes -->
-                <Grid Grid.Row="2">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="1" />
-                        <ColumnDefinition Width="*" />
-                    </Grid.ColumnDefinitions>
-
-                    <ListBox x:Name="LeftDiffList"
-                             Grid.Column="0"
-                             Background="{DynamicResource BgRaw}"
-                             BorderThickness="0"
-                             Padding="0,4"
-                             ItemContainerStyle="{StaticResource DiffLineItemContainer}"
-                             ItemTemplate="{StaticResource DiffLineTemplate}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             ScrollViewer.CanContentScroll="True"
-                             ScrollViewer.ScrollChanged="LeftDiffList_ScrollChanged"
-                             VirtualizingPanel.IsVirtualizing="True"
-                             VirtualizingPanel.VirtualizationMode="Recycling" />
-
-                    <Border Grid.Column="1" Background="{DynamicResource BorderDefault}" />
-
-                    <ListBox x:Name="RightDiffList"
-                             Grid.Column="2"
-                             Background="{DynamicResource BgRaw}"
-                             BorderThickness="0"
-                             Padding="0,4"
-                             ItemContainerStyle="{StaticResource DiffLineItemContainer}"
-                             ItemTemplate="{StaticResource DiffLineTemplate}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Auto"
-                             ScrollViewer.VerticalScrollBarVisibility="Auto"
-                             ScrollViewer.CanContentScroll="True"
-                             ScrollViewer.ScrollChanged="RightDiffList_ScrollChanged"
-                             VirtualizingPanel.IsVirtualizing="True"
-                             VirtualizingPanel.VirtualizationMode="Recycling" />
-                </Grid>
-
-                <!-- Footer Resolution Actions -->
-                <Border Grid.Row="3" Background="{DynamicResource BgFooter}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="0,1,0,0" CornerRadius="0,0,12,12" Padding="14,9">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                            <Button x:Name="CancelBtn" Content="暂不处理" Click="CancelButton_Click" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Padding="12,5" FontSize="12" Margin="0,0,8,0" Cursor="Hand" />
-                            <Button x:Name="UseExternalBtn" Content="采用外部版本" Click="UseExternal_Click" Background="#16A34A" Foreground="White" BorderThickness="0" Padding="13,5" FontSize="12" FontWeight="SemiBold" Margin="0,0,8,0" Cursor="Hand" />
-                            <Button x:Name="KeepLocalBtn" Content="保留我的版本" Click="KeepLocal_Click" Background="#D97706" Foreground="White" BorderThickness="0" Padding="13,5" FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
-                        </StackPanel>
-                        <TextBlock x:Name="FooterHintText" Text="未选中的另一份版本会自动备份至 recovery/ 目录，确保零丢失。" Foreground="{DynamicResource TextMuted}" FontSize="11.5" VerticalAlignment="Center" />
-                    </DockPanel>
-                </Border>
             </Grid>
         </Border>
     </Border>

@@ -25,19 +25,18 @@ public partial class StickyNoteWindow : Window
 {
     private static readonly (string Name, string Hex)[] PaletteColors =
     [
-        ("默认黑", "#1E293B"),
-        ("次要灰", "#64748B"),
-        ("强调蓝", "#2563EB"),
-        ("警示红", "#DC2626"),
-        ("完成绿", "#16A34A"),
+        ("默认色", "#2C2C2E"),
+        ("次要灰", "#8E8E93"),
+        ("iOS 蓝", "#007AFF"),
+        ("警示红", "#D70015"),
+        ("完成绿", "#34C759"),
         ("提醒橙", "#D97706"),
         ("标注紫", "#7C3AED")
     ];
 
-    private static readonly SolidColorBrush GalleryBorderBrush = CreateFrozenBrush("#CBD5E1");
-    private static readonly SolidColorBrush GalleryDarkBgBrush = CreateFrozenBrush("#0F172A");
-    private static readonly SolidColorBrush GalleryChromeBgBrush = CreateFrozenBrush("#BF0F172A");
-    private static readonly SolidColorBrush GalleryThumbBgBrush = CreateFrozenBrush("#990F172A");
+    private static readonly SolidColorBrush GalleryDarkBgBrush = CreateFrozenBrush("#141416");
+    private static readonly SolidColorBrush GalleryChromeBgBrush = CreateFrozenBrush("#CC1C1C1E");
+    private static readonly SolidColorBrush GalleryThumbBgBrush = CreateFrozenBrush("#AA1C1C1E");
 
     private static SolidColorBrush CreateFrozenBrush(string hex)
     {
@@ -93,7 +92,7 @@ public partial class StickyNoteWindow : Window
     private bool _capsuleDragged;
     private Point _capsuleDownPos;
     private double _currentFontSize = RichTextMarkdownConverter.DefaultFontSize;
-    private string _currentColorHex = "#2563EB";
+    private string _currentColorHex = "#007AFF";
     private bool _applyingLayout;
     private bool _pendingStartFolded;
     private RichTextBox? _activeRichBox;
@@ -188,13 +187,15 @@ public partial class StickyNoteWindow : Window
         }
         else
         {
-            ProseRichBox.Document.Foreground = ThemeManager.GetBrush("TextBody", "#1E293B");
-            TrailingProseRichBox.Document.Foreground = ThemeManager.GetBrush("TextBody", "#1E293B");
+            RichTextMarkdownConverter.RefreshDocumentThemeBrushes(ProseRichBox.Document);
+            RichTextMarkdownConverter.RefreshDocumentThemeBrushes(TrailingProseRichBox.Document);
+            UpdateStatusVisual();
             RebuildTodoChecklist();
             RebuildEditableTable();
             UpdateProjectVisual();
             UpdateReminderVisual();
             UpdatePinVisual();
+            UpdateGallerySectionVisibility(_masonryCards.Count);
         }
     }
 
@@ -490,6 +491,19 @@ public partial class StickyNoteWindow : Window
     public void RefreshStatusPill() => UpdateStatusVisual();
     public void RefreshProjectPill() => UpdateProjectVisual();
 
+    /// <summary>
+    /// Refreshes backing file path, project pill, and masonry gallery FullPaths when the note's
+    /// owning project group is renamed or deleted while this note window is open (Issue #7 B1).
+    /// </summary>
+    public void RefreshAfterFilePathRelocated(string newFilePath, string? newProjectId)
+    {
+        _doc.FilePath = newFilePath;
+        _doc.Project = newProjectId;
+        UpdateProjectVisual();
+        if (_masonryCards.Count > 0)
+            RebuildImageGallery();
+    }
+
     public void RefreshImageAsset(string fullAssetPath)
     {
         var entry = _masonryCards.FirstOrDefault(c => string.Equals(c.FullPath, fullAssetPath, StringComparison.OrdinalIgnoreCase));
@@ -503,38 +517,63 @@ public partial class StickyNoteWindow : Window
 
     private void UpdateReminderVisual()
     {
+        bool overdue = _doc.RemindAt.HasValue && _doc.RemindAt.Value <= DateTimeOffset.Now;
+
         if (!_doc.RemindAt.HasValue)
         {
-            ReminderButton.Content = "⏰";
-            ReminderButton.Foreground = ThemeManager.GetBrush("TextMuted", "#64748B");
+            ReminderLabelText.Visibility = Visibility.Collapsed;
+            ReminderLabelText.Text = "";
+            ReminderButton.Foreground = ThemeManager.GetBrush("TextMuted", "#8E8E93");
             ReminderButton.Background = Brushes.Transparent;
             ReminderButton.BorderBrush = Brushes.Transparent;
             ReminderButton.ToolTip = "设置便笺提醒";
-            return;
+        }
+        else
+        {
+            var rep = ReminderRepeatCodec.Parse(_doc.RemindRepeat);
+            string repSuffix = rep == ReminderRepeat.None ? "" : $" · {rep.ToDisplayName()}";
+            string timeText = _doc.RemindAt.Value.LocalDateTime.ToString("MM-dd HH:mm");
+
+            ReminderLabelText.Visibility = Visibility.Visible;
+            ReminderLabelText.Text = overdue ? "已到期" : timeText;
+            ReminderButton.Foreground = overdue
+                ? ThemeManager.GetBrush("DangerText", "#D70015")
+                : ThemeManager.GetBrush("WarningText", "#B45309");
+            ReminderButton.Background = overdue
+                ? ThemeManager.GetBrush("DangerBg", "#FFF1F0")
+                : ThemeManager.GetBrush("WarningBg", "#FFF7E6");
+            ReminderButton.BorderBrush = overdue
+                ? ThemeManager.GetBrush("DangerBorder", "#FFC9C9")
+                : ThemeManager.GetBrush("WarningBorder", "#FFD591");
+            string noteLine = string.IsNullOrWhiteSpace(_doc.RemindNote) ? "" : $"\n内容：{_doc.RemindNote}";
+            ReminderButton.ToolTip = $"提醒时间：{_doc.RemindAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}{repSuffix}{noteLine}\n（点击修改或清除）";
         }
 
-        bool overdue = _doc.RemindAt.Value <= DateTimeOffset.Now;
-        var rep = ReminderRepeatCodec.Parse(_doc.RemindRepeat);
-        string repSuffix = rep == ReminderRepeat.None ? "" : $" · {rep.ToDisplayName()}";
-        string timeText = _doc.RemindAt.Value.LocalDateTime.ToString("MM-dd HH:mm");
+        UpdateCapsuleOverdueVisual(overdue);
+    }
 
-        ReminderButton.Content = overdue ? "⏰ 已到期" : $"⏰ {timeText}";
-        ReminderButton.Foreground = overdue
-            ? RichTextMarkdownConverter.BrushFromHex("#B91C1C")
-            : ThemeManager.GetBrush("AccentText", "#1D4ED8");
-        ReminderButton.Background = overdue
-            ? RichTextMarkdownConverter.BrushFromHex("#FEE2E2")
-            : ThemeManager.GetBrush("AccentBg", "#EFF6FF");
-        ReminderButton.BorderBrush = overdue
-            ? RichTextMarkdownConverter.BrushFromHex("#FECACA")
-            : ThemeManager.GetBrush("AccentBorder", "#BFDBFE");
-        string noteLine = string.IsNullOrWhiteSpace(_doc.RemindNote) ? "" : $"\n内容：{_doc.RemindNote}";
-        ReminderButton.ToolTip = $"提醒时间：{_doc.RemindAt.Value.LocalDateTime:yyyy-MM-dd HH:mm}{repSuffix}{noteLine}\n（点击修改或清除）";
+    private void UpdateCapsuleOverdueVisual(bool overdue)
+    {
+        if (CapsuleOverdueIcon == null || CapsuleSurface == null)
+            return;
+
+        CapsuleOverdueIcon.Visibility = overdue ? Visibility.Visible : Visibility.Collapsed;
+        if (overdue)
+        {
+            CapsuleSurface.BorderBrush = ThemeManager.GetBrush("DangerText", "#D70015");
+            CapsuleSurface.BorderThickness = new Thickness(1.5);
+        }
+        else
+        {
+            var st = NoteStatusCodec.Resolve(_doc.StatusKey, _controller.Config.CustomStatuses, ThemeManager.IsDarkActive);
+            CapsuleSurface.BorderBrush = RichTextMarkdownConverter.BrushFromHex(st.BorderHex);
+            CapsuleSurface.BorderThickness = new Thickness(1.2);
+        }
     }
 
     private void UpdateStatusVisual()
     {
-        var st = NoteStatusCodec.Resolve(_doc.StatusKey, _controller.Config.CustomStatuses);
+        var st = NoteStatusCodec.Resolve(_doc.StatusKey, _controller.Config.CustomStatuses, ThemeManager.IsDarkActive);
         var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         sp.Children.Add(new Ellipse
         {
@@ -554,39 +593,74 @@ public partial class StickyNoteWindow : Window
         StatusPillButton.Background = RichTextMarkdownConverter.BrushFromHex(st.BackgroundHex);
         StatusPillButton.BorderBrush = RichTextMarkdownConverter.BrushFromHex(st.BorderHex);
 
-        // Naturally map status color (built-in or custom) onto the folded pill capsule
+        // Dual-theme status color mapping onto 34px Dynamic-Island-inspired capsule
         var fgBrush = RichTextMarkdownConverter.BrushFromHex(st.ForegroundHex);
+        var dotBrush = RichTextMarkdownConverter.BrushFromHex(st.DotHex);
         CapsuleSurface.Background = RichTextMarkdownConverter.BrushFromHex(st.BackgroundHex);
-        CapsuleSurface.BorderBrush = RichTextMarkdownConverter.BrushFromHex(st.BorderHex);
-        CapsuleStatusDot.Fill = RichTextMarkdownConverter.BrushFromHex(st.DotHex);
+        CapsuleStatusDot.Fill = dotBrush;
+        CapsuleStatusHalo.Fill = dotBrush;
         CapsuleTitleText.Foreground = fgBrush;
         CapsuleSepText.Foreground = fgBrush;
         CapsuleStatusText.Foreground = fgBrush;
         CapsuleStatusText.Text = st.DisplayName;
-        CapsuleCloseButton.Foreground = fgBrush;
+
+        bool overdue = _doc.RemindAt.HasValue && _doc.RemindAt.Value <= DateTimeOffset.Now;
+        UpdateCapsuleOverdueVisual(overdue);
     }
 
     private void UpdateProjectVisual()
     {
-        string projLabel = _doc.IsDraft
-            ? "草稿 ▾"
-            : $"{_controller.Config.Projects.FirstOrDefault(p => p.Id == _doc.Project)?.Name ?? _doc.Project} ▾";
-        ProjectPillButton.Content = projLabel;
+        var projCfg = _doc.IsDraft ? null : _controller.Config.Projects.FirstOrDefault(p => p.Id.Equals(_doc.Project, StringComparison.OrdinalIgnoreCase));
+        string projName = _doc.IsDraft ? "草稿" : (projCfg?.Name ?? _doc.Project!);
+        string dotHex = projCfg?.Color ?? (ThemeManager.IsDarkActive ? "#8E8E93" : "#8E8E93");
+
+        var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+        content.Children.Add(new Ellipse
+        {
+            Width = 6,
+            Height = 6,
+            Fill = RichTextMarkdownConverter.BrushFromHex(dotHex),
+            Margin = new Thickness(0, 0, 5, 0),
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        content.Children.Add(new TextBlock
+        {
+            Text = projName,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        if (TryFindResource("IconChevronDown") is Geometry chev)
+        {
+            content.Children.Add(new System.Windows.Shapes.Path
+            {
+                Data = chev,
+                Stretch = Stretch.Uniform,
+                Width = 8,
+                Height = 8,
+                Margin = new Thickness(4, 1, 0, 0),
+                Stroke = _doc.IsDraft ? ThemeManager.GetBrush("TextMuted", "#8E8E93") : ThemeManager.GetBrush("AccentText", "#0066D6"),
+                StrokeThickness = 1.8,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+        }
+
+        ProjectPillButton.Content = content;
         ProjectPillButton.Foreground = _doc.IsDraft
-            ? ThemeManager.GetBrush("TextMuted", "#64748B")
-            : ThemeManager.GetBrush("AccentText", "#1D4ED8");
+            ? ThemeManager.GetBrush("TextSecondary", "#636366")
+            : ThemeManager.GetBrush("AccentText", "#0066D6");
         ProjectPillButton.Background = _doc.IsDraft
-            ? ThemeManager.GetBrush("BgFooter", "#F8FAFC")
-            : ThemeManager.GetBrush("AccentBg", "#EFF6FF");
+            ? ThemeManager.GetBrush("BgSubtle", "#F2F2F7")
+            : ThemeManager.GetBrush("AccentBg", "#E8F2FF");
         ProjectPillButton.BorderBrush = _doc.IsDraft
-            ? ThemeManager.GetBrush("BorderDefault", "#E2E8F0")
-            : ThemeManager.GetBrush("AccentBorder", "#DBEAFE");
+            ? ThemeManager.GetBrush("BorderDefault", "#E5E5EA")
+            : ThemeManager.GetBrush("AccentBorder", "#B3D7FF");
     }
 
     private void UpdatePinVisual()
     {
-        PinButton.Background = _isPinned ? ThemeManager.GetBrush("AccentBg", "#EFF6FF") : Brushes.Transparent;
-        PinButton.Foreground = _isPinned ? ThemeManager.GetBrush("AccentText", "#2563EB") : ThemeManager.GetBrush("TextMuted", "#64748B");
+        PinButton.Background = _isPinned ? ThemeManager.GetBrush("AccentBg", "#E8F2FF") : Brushes.Transparent;
+        PinButton.Foreground = _isPinned ? ThemeManager.GetBrush("BrandPrimary", "#007AFF") : ThemeManager.GetBrush("TextMuted", "#8E8E93");
         Topmost = true;
     }
 
@@ -625,12 +699,12 @@ public partial class StickyNoteWindow : Window
             var delBtn = new Button
             {
                 Content = "×",
-                Width = 18,
-                Height = 18,
+                Width = 20,
+                Height = 20,
                 Background = Brushes.Transparent,
                 BorderThickness = new Thickness(0),
-                Foreground = RichTextMarkdownConverter.BrushFromHex("#CBD5E1"),
-                FontSize = 12,
+                Foreground = ThemeManager.GetBrush("TextSubtle", "#AEAEB2"),
+                FontSize = 13,
                 Cursor = Cursors.Hand,
                 ToolTip = "移除此条待办",
                 VerticalAlignment = VerticalAlignment.Center
@@ -654,7 +728,8 @@ public partial class StickyNoteWindow : Window
                 {
                     Text = shortDate,
                     FontSize = 10.5,
-                    Foreground = RichTextMarkdownConverter.BrushFromHex("#94A3B8"),
+                    FontFamily = new FontFamily("Cascadia Code, Consolas, Microsoft YaHei UI"),
+                    Foreground = ThemeManager.GetBrush("TextMuted", "#8E8E93"),
                     VerticalAlignment = VerticalAlignment.Center,
                     Margin = new Thickness(6, 0, 4, 0)
                 };
@@ -662,29 +737,37 @@ public partial class StickyNoteWindow : Window
                 row.Children.Add(dateLabel);
             }
 
-            // Left side: Apple-Notes Circular Check Button ○ / ●✓
+            // Left side: iOS Circular Check Button (SuccessColor fill + crisp vector checkmark)
+            var checkMark = item.IsCompleted && TryFindResource("IconCheck") is Geometry checkGeo
+                ? new System.Windows.Shapes.Path
+                {
+                    Data = checkGeo,
+                    Stretch = Stretch.Uniform,
+                    Width = 10,
+                    Height = 10,
+                    Stroke = Brushes.White,
+                    StrokeThickness = 2.2,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center
+                }
+                : null;
+
+            var successBrush = ThemeManager.GetBrush("SuccessColor", "#34C759");
             var circleBorder = new Border
             {
                 Width = 18,
                 Height = 18,
                 CornerRadius = new CornerRadius(9),
                 BorderThickness = new Thickness(1.6),
-                BorderBrush = RichTextMarkdownConverter.BrushFromHex(item.IsCompleted ? "#F59E0B" : "#94A3B8"),
-                Background = item.IsCompleted ? RichTextMarkdownConverter.BrushFromHex("#F59E0B") : Brushes.Transparent,
+                BorderBrush = item.IsCompleted ? successBrush : ThemeManager.GetBrush("BorderOuter", "#D1D1D6"),
+                Background = item.IsCompleted ? successBrush : Brushes.Transparent,
                 Margin = new Thickness(0, 1, 9, 0),
                 VerticalAlignment = VerticalAlignment.Top,
                 Cursor = Cursors.Hand,
-                Child = item.IsCompleted
-                    ? new TextBlock
-                    {
-                        Text = "✓",
-                        Foreground = Brushes.White,
-                        FontSize = 11,
-                        FontWeight = FontWeights.Bold,
-                        HorizontalAlignment = HorizontalAlignment.Center,
-                        VerticalAlignment = VerticalAlignment.Center
-                    }
-                    : null
+                Child = checkMark
             };
             circleBorder.MouseLeftButtonUp += (_, _) =>
             {
@@ -864,8 +947,10 @@ public partial class StickyNoteWindow : Window
         }
 
         ToggleImagesButton.Visibility = Visibility.Visible;
-        ToggleImagesButton.Content = _isImagesCollapsed ? $"▸ 图片({imageCount})" : $"▾ 图片({imageCount})";
-        ToggleImagesButton.Foreground = RichTextMarkdownConverter.BrushFromHex(_isImagesCollapsed ? "#1D4ED8" : "#334155");
+        ToggleImagesLabel.Text = _isImagesCollapsed ? $"图片({imageCount}) ▸" : $"图片({imageCount}) ▾";
+        ToggleImagesButton.Foreground = _isImagesCollapsed
+            ? ThemeManager.GetBrush("AccentText", "#0066D6")
+            : ThemeManager.GetBrush("TextSecondary", "#636366");
 
         if (_isImagesCollapsed)
         {
@@ -985,15 +1070,15 @@ public partial class StickyNoteWindow : Window
         var card = new Grid();
         var imgBorder = new Border
         {
-            BorderBrush = GalleryBorderBrush,
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(10),
             ClipToBounds = true,
             Background = GalleryDarkBgBrush,
             Cursor = Cursors.Hand,
             ToolTip = $"{imgItem.Label} · 按住拖进正文嵌入标签 · 单击放大 · 双击系统原图",
             Child = imgControl
         };
+        imgBorder.SetResourceReference(Border.BorderBrushProperty, "BorderDefault");
 
         var labelBlock = new TextBlock
         {
@@ -1068,36 +1153,53 @@ public partial class StickyNoteWindow : Window
         card.Children.Add(new Border
         {
             Background = GalleryChromeBgBrush,
-            CornerRadius = new CornerRadius(4),
-            Padding = new Thickness(5, 1, 5, 1),
-            Margin = new Thickness(5, 5, 0, 0),
+            CornerRadius = new CornerRadius(6),
+            Padding = new Thickness(6, 1.5, 6, 1.5),
+            Margin = new Thickness(6, 6, 0, 0),
             HorizontalAlignment = HorizontalAlignment.Left,
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
             Child = labelBlock
         });
 
-        // Top-right action strip: 📌 Pin-to-Screen + × Remove
-        var topRightBar = new StackPanel
+        // Top-right action capsule (revealed cleanly ONLY on hover over this card)
+        var topRightBar = new Border
         {
-            Orientation = Orientation.Horizontal,
+            Background = GalleryChromeBgBrush,
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(2),
             HorizontalAlignment = HorizontalAlignment.Right,
             VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 4, 4, 0)
+            Margin = new Thickness(0, 6, 6, 0),
+            Opacity = 0,
+            IsHitTestVisible = false
         };
+        var topRightPanel = new StackPanel { Orientation = Orientation.Horizontal };
 
         var pinImgBtn = new Button
         {
-            Content = "📌",
-            Width = 20,
-            Height = 19,
-            Margin = new Thickness(0, 0, 3, 0),
-            Background = GalleryChromeBgBrush,
+            Width = 22,
+            Height = 20,
+            Margin = new Thickness(0, 0, 2, 0),
+            Background = Brushes.Transparent,
             Foreground = Brushes.White,
             BorderThickness = new Thickness(0),
-            FontSize = 10,
             Cursor = Cursors.Hand,
-            ToolTip = "以当前预览尺寸钉到屏幕置顶（独立缩放、不受便笺缩放影响）"
+            ToolTip = "以当前预览尺寸钉到屏幕置顶（独立缩放、不受便笺缩放影响）",
+            Content = TryFindResource("IconPin") is Geometry pinGeo
+                ? new System.Windows.Shapes.Path
+                {
+                    Data = pinGeo,
+                    Stretch = Stretch.Uniform,
+                    Width = 11,
+                    Height = 11,
+                    Stroke = Brushes.White,
+                    StrokeThickness = 1.7,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round,
+                    StrokeLineJoin = PenLineJoin.Round
+                }
+                : new TextBlock { Text = "📌", FontSize = 10 }
         };
         pinImgBtn.Click += (_, e) =>
         {
@@ -1107,28 +1209,51 @@ public partial class StickyNoteWindow : Window
             var spawn = new Point(Math.Max(20, Left - pinW - 14), Top + 40);
             _controller.PinImageToScreen(entry.FullPath, entry.Label, pinW, pinH, spawn);
         };
-        topRightBar.Children.Add(pinImgBtn);
+        topRightPanel.Children.Add(pinImgBtn);
 
         string capturedRelPath = imgItem.RelativePath;
         var removeBtn = new Button
         {
-            Content = "×",
-            Width = 19,
-            Height = 19,
-            Background = GalleryChromeBgBrush,
+            Width = 20,
+            Height = 20,
+            Background = Brushes.Transparent,
             Foreground = Brushes.White,
             BorderThickness = new Thickness(0),
-            FontSize = 11.5,
             Cursor = Cursors.Hand,
-            ToolTip = "移除图片并同步清除正文标签（原图保留在 assets/）"
+            ToolTip = "移除图片并同步清除正文标签（原图保留在 assets/）",
+            Content = TryFindResource("IconClose") is Geometry closeGeo
+                ? new System.Windows.Shapes.Path
+                {
+                    Data = closeGeo,
+                    Stretch = Stretch.Uniform,
+                    Width = 9.5,
+                    Height = 9.5,
+                    Stroke = Brushes.White,
+                    StrokeThickness = 1.9,
+                    StrokeStartLineCap = PenLineCap.Round,
+                    StrokeEndLineCap = PenLineCap.Round
+                }
+                : new TextBlock { Text = "×", FontSize = 11.5 }
         };
         removeBtn.Click += (_, e) =>
         {
             e.Handled = true;
             RemoveGalleryImage(capturedRelPath);
         };
-        topRightBar.Children.Add(removeBtn);
+        topRightPanel.Children.Add(removeBtn);
+        topRightBar.Child = topRightPanel;
         card.Children.Add(topRightBar);
+
+        card.MouseEnter += (_, _) =>
+        {
+            topRightBar.Opacity = 1;
+            topRightBar.IsHitTestVisible = true;
+        };
+        card.MouseLeave += (_, _) =>
+        {
+            topRightBar.Opacity = 0;
+            topRightBar.IsHitTestVisible = false;
+        };
 
         // Bottom-right individual image resize handle (decoupled from drag-to-text!)
         var resizeThumb = new Thumb
@@ -1418,14 +1543,35 @@ public partial class StickyNoteWindow : Window
         bool collapseLeading = hasStructuredBlocks && !hasLeadingText && !ProseRichBox.IsKeyboardFocusWithin;
 
         ProseRichBox.Visibility = collapseLeading ? Visibility.Collapsed : Visibility.Visible;
+        LeadingProseInsertHotspot.Visibility = collapseLeading ? Visibility.Visible : Visibility.Collapsed;
+        if (!collapseLeading)
+            LeadingProseInsertHint.Opacity = 0;
         TodoSectionPanel.Margin = collapseLeading ? new Thickness(0, 0, 0, 4) : new Thickness(0, 8, 0, 4);
         TableSectionPanel.Margin = (collapseLeading && _structured.Todos.Count == 0)
             ? new Thickness(0, 0, 0, 4)
             : new Thickness(0, 10, 0, 4);
     }
 
+    private void LeadingProseInsertHotspot_MouseEnter(object sender, MouseEventArgs e)
+    {
+        LeadingProseInsertHint.Opacity = 1;
+    }
+
+    private void LeadingProseInsertHotspot_MouseLeave(object sender, MouseEventArgs e)
+    {
+        LeadingProseInsertHint.Opacity = 0;
+    }
+
+    private void LeadingProseInsertHotspot_MouseLeftButtonUp(object sender, MouseButtonEventArgs e)
+    {
+        e.Handled = true;
+        RevealAndFocusLeadingProseBox();
+    }
+
     private void RevealAndFocusLeadingProseBox()
     {
+        LeadingProseInsertHotspot.Visibility = Visibility.Collapsed;
+        LeadingProseInsertHint.Opacity = 0;
         ProseRichBox.Visibility = Visibility.Visible;
         TodoSectionPanel.Margin = new Thickness(0, 8, 0, 4);
         TableSectionPanel.Margin = new Thickness(0, 10, 0, 4);
@@ -1544,6 +1690,21 @@ public partial class StickyNoteWindow : Window
         DragMove();
     }
 
+    private void TitleGroupPanel_MouseEnter(object sender, MouseEventArgs e)
+    {
+        if (TitleEditBox.Visibility != Visibility.Visible)
+        {
+            RenameTitleButton.Opacity = 1;
+            RenameTitleButton.IsHitTestVisible = true;
+        }
+    }
+
+    private void TitleGroupPanel_MouseLeave(object sender, MouseEventArgs e)
+    {
+        RenameTitleButton.Opacity = 0;
+        RenameTitleButton.IsHitTestVisible = false;
+    }
+
     private void RenameTitleButton_Click(object sender, RoutedEventArgs e) => BeginTitleRename();
 
     private void BeginTitleRename()
@@ -1576,6 +1737,8 @@ public partial class StickyNoteWindow : Window
         TitleEditBox.Visibility = Visibility.Collapsed;
         TitleDisplayBlock.Visibility = Visibility.Visible;
         RenameTitleButton.Visibility = Visibility.Visible;
+        RenameTitleButton.Opacity = 0;
+        RenameTitleButton.IsHitTestVisible = false;
     }
 
     private void TitleEditBox_KeyDown(object sender, KeyEventArgs e)
@@ -1637,12 +1800,16 @@ public partial class StickyNoteWindow : Window
 
             var mi = new MenuItem { Header = sp };
             string capturedHex = hex;
+            bool isDefault = hex.Equals("#2C2C2E", StringComparison.OrdinalIgnoreCase);
             mi.Click += (_, _) =>
             {
                 var box = ActiveRichBox;
                 _currentColorHex = capturedHex;
-                ActiveColorBar.Background = RichTextMarkdownConverter.BrushFromHex(capturedHex);
-                box.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, RichTextMarkdownConverter.BrushFromHex(capturedHex));
+                var chosenBrush = isDefault
+                    ? ThemeManager.GetBrush("TextBody", "#2C2C2E")
+                    : RichTextMarkdownConverter.BrushFromHex(capturedHex);
+                ActiveColorBar.Background = chosenBrush;
+                box.Selection.ApplyPropertyValue(TextElement.ForegroundProperty, chosenBrush);
                 box.Focus();
                 ScheduleAutoSave();
             };
@@ -1876,7 +2043,7 @@ public partial class StickyNoteWindow : Window
 
         foreach (var status in NoteStatusCodec.All)
         {
-            var (_, _, _, dotHex) = status.ToBadgePalette();
+            var (_, _, _, dotHex) = status.ToBadgePalette(ThemeManager.IsDarkActive);
             var mi = BuildStatusMenuItem(status.ToDisplayName(), dotHex, isSelected: string.Equals(_doc.StatusKey, status.ToWireValue(), StringComparison.OrdinalIgnoreCase));
             string wireKey = status.ToWireValue();
             mi.Click += (_, _) =>
@@ -2179,6 +2346,44 @@ public partial class StickyNoteWindow : Window
         _capsulePointerDown = false;
     }
 
+    private void CapsuleSurface_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+    {
+        if (CapsuleSurface.ContextMenu == null)
+            return;
+
+        var menu = CapsuleSurface.ContextMenu;
+        menu.Items.Clear();
+
+        var expandMi = new MenuItem { Header = "展开便笺" };
+        expandMi.Click += (_, _) => SetFolded(false);
+        menu.Items.Add(expandMi);
+
+        var remindMi = new MenuItem { Header = "设置 / 修改提醒..." };
+        remindMi.Click += (_, _) => ReminderButton_Click(sender, e);
+        menu.Items.Add(remindMi);
+
+        menu.Items.Add(new Separator());
+
+        foreach (var status in NoteStatusCodec.All)
+        {
+            var (_, _, _, dotHex) = status.ToBadgePalette(ThemeManager.IsDarkActive);
+            var mi = BuildStatusMenuItem(status.ToDisplayName(), dotHex, isSelected: string.Equals(_doc.StatusKey, status.ToWireValue(), StringComparison.OrdinalIgnoreCase));
+            string wireKey = status.ToWireValue();
+            mi.Click += (_, _) =>
+            {
+                _doc.StatusKey = wireKey;
+                UpdateStatusVisual();
+                ScheduleAutoSave();
+            };
+            menu.Items.Add(mi);
+        }
+
+        menu.Items.Add(new Separator());
+        var closeMi = new MenuItem { Header = "收回收纳条" };
+        closeMi.Click += (_, _) => FlushAndClose();
+        menu.Items.Add(closeMi);
+    }
+
     private void FoldButton_Click(object sender, RoutedEventArgs e) => SetFolded(!_isFolded);
 
     private void PinButton_Click(object sender, RoutedEventArgs e)
@@ -2205,13 +2410,13 @@ public partial class StickyNoteWindow : Window
             RawSourceBox.Text = FrontMatterCodec.Serialize(_doc);
             RawSourceBox.Visibility = Visibility.Visible;
             VisualContentGrid.Visibility = Visibility.Collapsed;
-            RawToggleButton.Content = "返回编辑";
+            RawToggleLabel.Text = "返回编辑";
         }
         else
         {
             RawSourceBox.Visibility = Visibility.Collapsed;
             VisualContentGrid.Visibility = Visibility.Visible;
-            RawToggleButton.Content = "</> 源码";
+            RawToggleLabel.Text = "源码";
         }
     }
 

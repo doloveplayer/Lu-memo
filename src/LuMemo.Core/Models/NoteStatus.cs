@@ -75,24 +75,32 @@ public static class NoteStatusCodec
         _ => "进行中"
     };
 
-    public static (string ForegroundHex, string BackgroundHex, string BorderHex, string DotHex) ToBadgePalette(this NoteStatus status) => status switch
+    public static (string ForegroundHex, string BackgroundHex, string BorderHex, string DotHex) ToBadgePalette(this NoteStatus status, bool isDark = false)
     {
-        NoteStatus.InProgress => ("#1D4ED8", "#DBEAFE", "#BFDBFE", "#2563EB"),
-        NoteStatus.WaitingAgent => ("#0E7490", "#ECFEFF", "#A5F3FC", "#06B6D4"),
-        NoteStatus.WaitingQuota => ("#7E22CE", "#F3E8FF", "#E9D5FF", "#9333EA"),
-        NoteStatus.WaitingReview => ("#B45309", "#FEF3C7", "#FDE68A", "#F59E0B"),
-        NoteStatus.Paused => ("#475569", "#F1F5F9", "#CBD5E1", "#64748B"),
-        NoteStatus.Done => ("#15803D", "#DCFCE7", "#BBF7D0", "#22C55E"),
-        _ => ("#1D4ED8", "#DBEAFE", "#BFDBFE", "#2563EB")
-    };
+        string accentHex = status switch
+        {
+            NoteStatus.InProgress => isDark ? "#0A84FF" : "#007AFF",
+            NoteStatus.WaitingAgent => isDark ? "#32ADE6" : "#0891B2",
+            NoteStatus.WaitingQuota => isDark ? "#BF5AF2" : "#7C3AED",
+            NoteStatus.WaitingReview => isDark ? "#FF9F0A" : "#D97706",
+            NoteStatus.Paused => isDark ? "#8E8E93" : "#636366",
+            NoteStatus.Done => isDark ? "#30D158" : "#34C759",
+            _ => isDark ? "#0A84FF" : "#007AFF"
+        };
 
-    public static ResolvedStatusInfo Resolve(string? statusKey, IEnumerable<CustomStatusConfig>? customStatuses)
+        return PaletteFromAccentHex(accentHex, isDark);
+    }
+
+    public static ResolvedStatusInfo Resolve(string? statusKey, IEnumerable<CustomStatusConfig>? customStatuses) =>
+        Resolve(statusKey, customStatuses, isDark: false);
+
+    public static ResolvedStatusInfo Resolve(string? statusKey, IEnumerable<CustomStatusConfig>? customStatuses, bool isDark)
     {
         string key = string.IsNullOrWhiteSpace(statusKey) ? "in_progress" : statusKey.Trim();
 
         if (TryParseBuiltIn(key, out var builtIn))
         {
-            var (fg, bg, border, dot) = builtIn.ToBadgePalette();
+            var (fg, bg, border, dot) = builtIn.ToBadgePalette(isDark);
             return new ResolvedStatusInfo(builtIn.ToWireValue(), builtIn.ToDisplayName(), fg, bg, border, dot, IsBuiltIn: true);
         }
 
@@ -102,27 +110,40 @@ public static class NoteStatusCodec
 
         if (custom != null)
         {
-            var (fg, bg, border, dot) = PaletteFromAccentHex(custom.Color);
+            var (fg, bg, border, dot) = PaletteFromAccentHex(custom.Color, isDark);
             return new ResolvedStatusInfo(custom.Id, custom.Name, fg, bg, border, dot, IsBuiltIn: false);
         }
 
         // Unknown custom status from an external Agent/editor: preserve display name gracefully
-        var fallback = PaletteFromAccentHex("#475569");
+        var fallback = PaletteFromAccentHex(isDark ? "#8E8E93" : "#636366", isDark);
         return new ResolvedStatusInfo(key, key, fallback.ForegroundHex, fallback.BackgroundHex, fallback.BorderHex, fallback.DotHex, IsBuiltIn: false);
     }
 
-    public static (string ForegroundHex, string BackgroundHex, string BorderHex, string DotHex) PaletteFromAccentHex(string? hex)
+    public static (string ForegroundHex, string BackgroundHex, string BorderHex, string DotHex) PaletteFromAccentHex(string? hex, bool isDark = false)
     {
         if (!TryParseHexRgb(hex, out byte r, out byte g, out byte b))
         {
-            r = 0x25; g = 0x63; b = 0xEB;
+            r = 0x00; g = 0x7A; b = 0xFF;
         }
 
-        string dot = $"#{r:X2}{g:X2}{b:X2}";
-        string fg = BlendHex(r, g, b, 0, 0, 0, 0.18);       // slightly deeper legible text
-        string bg = BlendHex(r, g, b, 255, 255, 255, 0.87); // crisp pastel tint
-        string border = BlendHex(r, g, b, 255, 255, 255, 0.65);
-        return (fg, bg, border, dot);
+        if (!isDark)
+        {
+            // Light theme: soft 88% white tint bg, 68% white border, 20% darkened text, pure accent dot
+            string dot = $"#{r:X2}{g:X2}{b:X2}";
+            string fg = BlendHex(r, g, b, 0, 0, 0, 0.20);
+            string bg = BlendHex(r, g, b, 255, 255, 255, 0.88);
+            string border = BlendHex(r, g, b, 255, 255, 255, 0.68);
+            return (fg, bg, border, dot);
+        }
+        else
+        {
+            // Dark theme: deep #1C1C1E 78% bg, 52% border, lifted 52% white pastel text, lifted highlight dot
+            string dot = BlendHex(r, g, b, 255, 255, 255, 0.16);
+            string fg = BlendHex(r, g, b, 255, 255, 255, 0.52);
+            string bg = BlendHex(r, g, b, 0x1C, 0x1C, 0x1E, 0.78);
+            string border = BlendHex(r, g, b, 0x1C, 0x1C, 0x1E, 0.52);
+            return (fg, bg, border, dot);
+        }
     }
 
     private static string BlendHex(byte r1, byte g1, byte b1, byte r2, byte g2, byte b2, double t)

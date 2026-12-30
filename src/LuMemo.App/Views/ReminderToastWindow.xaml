@@ -8,13 +8,13 @@
         ShowInTaskbar="False"
         ShowActivated="False"
         SizeToContent="Height"
-        Width="352"
+        Width="372"
         ResizeMode="NoResize">
-    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="13" Padding="2,2,3,4">
+    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="18" Padding="2,2,3,4">
         <Border Background="{DynamicResource BgWindow}"
                 BorderBrush="{DynamicResource BorderOuter}"
                 BorderThickness="1"
-                CornerRadius="11"
+                CornerRadius="16"
                 ClipToBounds="True">
             <Grid>
                 <Grid.ColumnDefinitions>
@@ -22,29 +22,46 @@
                     <ColumnDefinition Width="*" />
                 </Grid.ColumnDefinitions>
 
-                <!-- Left Amber Accent Stripe -->
-                <Border Grid.Column="0" Background="#F59E0B" />
+                <!-- Left BrandPrimary Accent Stripe -->
+                <Border Grid.Column="0" Background="{DynamicResource BrandPrimary}" />
 
-                <StackPanel Grid.Column="1" Margin="12,10,12,10">
-                    <!-- Top Header -->
-                    <DockPanel Margin="0,0,0,5">
+                <StackPanel Grid.Column="1" Margin="13,11,12,11">
+                    <!-- Top Header: Semantic Warning Pill + Circular Dismiss -->
+                    <DockPanel Margin="0,0,0,7">
                         <Button DockPanel.Dock="Right"
-                                Content="×"
-                                Width="20" Height="20"
-                                Background="Transparent"
-                                BorderThickness="0"
-                                Foreground="{DynamicResource TextMuted}"
-                                FontSize="14"
-                                Cursor="Hand"
+                                Width="22" Height="22"
+                                Style="{StaticResource GhostIconDangerButton}"
                                 Focusable="False"
                                 ToolTip="暂时关闭通知（仍保留逾期角标）"
-                                Click="DismissButton_Click" />
-                        <TextBlock x:Name="HeaderBadgeText"
-                                   Text="⏰ Lu-memo · 提醒到期"
-                                   FontSize="11"
-                                   FontWeight="SemiBold"
-                                   Foreground="#D97706"
-                                   VerticalAlignment="Center" />
+                                Click="DismissButton_Click">
+                            <Path Data="{DynamicResource IconClose}" Stretch="Uniform" Width="9.5" Height="9.5" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}" StrokeThickness="1.9" StrokeStartLineCap="Round" StrokeEndLineCap="Round" />
+                        </Button>
+
+                        <Border Background="{DynamicResource WarningBg}"
+                                BorderBrush="{DynamicResource WarningBorder}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="8,2"
+                                HorizontalAlignment="Left"
+                                VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{DynamicResource IconClock}"
+                                      Stretch="Uniform"
+                                      Width="11" Height="11"
+                                      Margin="0,0,4.5,0"
+                                      Stroke="{DynamicResource WarningText}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      VerticalAlignment="Center" />
+                                <TextBlock x:Name="HeaderBadgeText"
+                                           Text="提醒到期"
+                                           FontSize="10.5"
+                                           FontWeight="SemiBold"
+                                           Foreground="{DynamicResource WarningText}"
+                                           VerticalAlignment="Center" />
+                            </StackPanel>
+                        </Border>
                     </DockPanel>
 
                     <!-- Note Title + Preview -->
@@ -60,71 +77,57 @@
                                TextWrapping="Wrap"
                                MaxHeight="38"
                                TextTrimming="CharacterEllipsis"
-                               Margin="0,0,0,9" />
+                               Margin="0,0,0,10" />
 
-                    <!-- Quick Actions: Open + Snooze 15m/1h/Tomorrow + Done -->
+                    <!-- Quick Actions: Open + Snooze 15m/1h/24h + Done -->
                     <WrapPanel>
                         <Button Content="打开便笺"
-                                Click="OpenButton_Click"
-                                Background="#2563EB"
-                                Foreground="White"
-                                BorderThickness="0"
-                                Padding="10,4"
+                                Style="{StaticResource PrimaryButton}"
+                                Height="28"
+                                Padding="11,0"
                                 Margin="0,0,6,4"
                                 FontSize="11.5"
-                                FontWeight="SemiBold"
-                                Cursor="Hand"
-                                Focusable="False" />
+                                Focusable="False"
+                                Click="OpenButton_Click" />
                         <Button Content="15分"
-                                Click="Snooze15m_Click"
-                                Background="{DynamicResource BgSubtle}"
-                                Foreground="{DynamicResource TextBody}"
-                                BorderBrush="{DynamicResource BorderDefault}"
-                                BorderThickness="1"
-                                Padding="8,4"
+                                Style="{StaticResource SubtleButton}"
+                                Height="28"
+                                Padding="8,0"
                                 Margin="0,0,5,4"
                                 FontSize="11"
-                                Cursor="Hand"
                                 Focusable="False"
-                                ToolTip="推迟 15 分钟" />
+                                ToolTip="推迟 15 分钟"
+                                Click="Snooze15m_Click" />
                         <Button Content="1小时"
-                                Click="Snooze1h_Click"
-                                Background="{DynamicResource BgSubtle}"
-                                Foreground="{DynamicResource TextBody}"
-                                BorderBrush="{DynamicResource BorderDefault}"
-                                BorderThickness="1"
-                                Padding="8,4"
+                                Style="{StaticResource SubtleButton}"
+                                Height="28"
+                                Padding="8,0"
                                 Margin="0,0,5,4"
                                 FontSize="11"
-                                Cursor="Hand"
                                 Focusable="False"
-                                ToolTip="推迟 1 小时" />
+                                ToolTip="推迟 1 小时"
+                                Click="Snooze1h_Click" />
                         <Button Content="24小时"
-                                Click="Snooze24h_Click"
-                                Background="{DynamicResource BgSubtle}"
-                                Foreground="{DynamicResource TextBody}"
-                                BorderBrush="{DynamicResource BorderDefault}"
-                                BorderThickness="1"
-                                Padding="8,4"
+                                Style="{StaticResource SubtleButton}"
+                                Height="28"
+                                Padding="8,0"
                                 Margin="0,0,5,4"
                                 FontSize="11"
-                                Cursor="Hand"
                                 Focusable="False"
-                                ToolTip="推迟 24 小时" />
+                                ToolTip="推迟 24 小时"
+                                Click="Snooze24h_Click" />
                         <Button x:Name="DoneButton"
                                 Content="完成"
-                                Click="DoneButton_Click"
-                                Background="{DynamicResource BgSubtle}"
-                                Foreground="#16A34A"
-                                BorderBrush="{DynamicResource BorderDefault}"
-                                BorderThickness="1"
-                                Padding="8,4"
+                                Style="{StaticResource SubtleButton}"
+                                Foreground="{DynamicResource SuccessColor}"
+                                Height="28"
+                                Padding="9,0"
                                 Margin="0,0,0,4"
                                 FontSize="11"
                                 FontWeight="SemiBold"
-                                Cursor="Hand"
                                 Focusable="False"
-                                ToolTip="清除单次提醒，或推进到下一次重复时间" />
+                                ToolTip="清除单次提醒，或推进到下一次重复时间"
+                                Click="DoneButton_Click" />
                     </WrapPanel>
                 </StackPanel>
             </Grid>

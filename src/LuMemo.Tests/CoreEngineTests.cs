@@ -831,6 +831,114 @@ source: manual
         Assert.Equal(0, store.CleanupUnreferencedAssetsToRecovery());
     }
 
+    [Fact]
+    public void Issue7_B2_UnarchiveAndRecoveryRestoreNormalizeLegacyAssetLinksToLocalAssets()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        store.Config.Projects.Add(new ProjectConfig { Id = "engineering", Name = "工程", Color = "#007AFF", Order = 1 });
+        store.SaveConfig();
+
+        byte[] png = [137, 80, 78, 71, 13, 10, 26, 10, 42];
+        string rel = store.SaveImageBytes(png, projectId: "engineering");
+        string imgName = Path.GetFileName(rel);
+
+        var note = store.CreateNote("归档链接测试", "engineering");
+        // Seed legacy ../assets/ & ../../assets/ links to verify normalization on unarchive and recovery restore
+        note.Body = $"内联参考 [图1](../assets/{imgName})\n\n---\n![图1](../../assets/{imgName})";
+        store.SaveNote(note);
+
+        // Archive -> Unarchive must relocate asset and rewrite BOTH legacy formats to ./assets/ (never ../../assets/)
+        store.ArchiveNote(note);
+        var archived = store.LoadArchivedNotes();
+        Assert.Single(archived);
+
+        var unarchived = store.UnarchiveNote(archived[0]);
+        Assert.NotNull(unarchived);
+        string unarchivedRaw = File.ReadAllText(unarchived!.FilePath);
+        Assert.Contains($"[图1](./assets/{imgName})", unarchivedRaw);
+        Assert.Contains($"![图1](./assets/{imgName})", unarchivedRaw);
+        Assert.DoesNotContain("](../assets/", unarchivedRaw);
+        Assert.DoesNotContain("](../../assets/", unarchivedRaw);
+        Assert.True(File.Exists(store.ResolveAssetFullPath($"./assets/{imgName}", unarchived.FilePath)));
+
+        // Seed a legacy deleted note in recovery/ whose image sits in root assets/ -> Restore copies asset & upgrades links to ./assets/
+        Directory.CreateDirectory(store.Paths.AssetsDirectory);
+        string legacyImg = "20261229-rec-legacy.png";
+        File.WriteAllBytes(Path.Combine(store.Paths.AssetsDirectory, legacyImg), png);
+        string recFile = Path.Combine(store.Paths.RecoveryDirectory, "legacy-deleted-20261229-120000.md");
+        File.WriteAllText(recFile, $"""
+---
+schema_version: 1
+id: legacy-rec
+project: engineering
+title: 回收站恢复链接测试
+status: in_progress
+updated_at: "2026-12-29T12:00:00+08:00"
+source: manual
+---
+
+引用 [图1](../assets/{legacyImg})
+
+---
+![图1](../../assets/{legacyImg})
+""");
+
+        var restored = store.RestoreDeletedNoteFromRecovery(recFile);
+        Assert.NotNull(restored);
+        string restoredRaw = File.ReadAllText(restored!.FilePath);
+        Assert.Contains($"[图1](./assets/{legacyImg})", restoredRaw);
+        Assert.Contains($"![图1](./assets/{legacyImg})", restoredRaw);
+        Assert.DoesNotContain("](../assets/", restoredRaw);
+        Assert.DoesNotContain("](../../assets/", restoredRaw);
+        Assert.True(File.Exists(Path.Combine(store.Paths.NotesDirectory, "工程", "assets", legacyImg)));
+    }
+
+    [Fact]
+    public void Issue7_B4_B5_B8_CustomStatusExcludedFromActionableDualThemePaletteAndPortableDetection()
+    {
+        using var store = new WorkspaceStore(_tempDir);
+        store.Config.CustomStatuses.Add(new CustomStatusConfig { Id = "urgent-exp", Name = "紧急实验", Color = "#E11D48" });
+        store.SaveConfig();
+
+        var builtInInProg = store.CreateNote("内置进行中", null);
+        builtInInProg.StatusKey = "in_progress";
+        store.SaveNote(builtInInProg);
+
+        var customNote = store.CreateNote("自定义状态便笺", null);
+        customNote.StatusKey = "urgent-exp";
+        store.SaveNote(customNote);
+
+        var allNotes = store.LoadAllActiveNotes();
+
+        // B4: custom status must NOT pollute actionable / waiting / review filters
+        var actionable = store.Search(allNotes, null, "actionable");
+        Assert.Single(actionable);
+        Assert.Equal(builtInInProg.Id, actionable[0].Id);
+
+        Assert.Empty(store.Search(allNotes, null, "waiting"));
+        Assert.Empty(store.Search(allNotes, null, "review"));
+        Assert.Equal(2, store.Search(allNotes, null, "all").Count);
+        Assert.Single(store.Search(allNotes, "紧急实验", "all"));
+
+        // B5: dual-theme status palette produces distinct light vs dark surfaces
+        var lightBuiltIn = NoteStatusCodec.Resolve("in_progress", store.Config.CustomStatuses, isDark: false);
+        var darkBuiltIn = NoteStatusCodec.Resolve("in_progress", store.Config.CustomStatuses, isDark: true);
+        Assert.NotEqual(lightBuiltIn.BackgroundHex, darkBuiltIn.BackgroundHex);
+        Assert.NotEqual(lightBuiltIn.ForegroundHex, darkBuiltIn.ForegroundHex);
+
+        var lightCustom = NoteStatusCodec.Resolve("urgent-exp", store.Config.CustomStatuses, isDark: false);
+        var darkCustom = NoteStatusCodec.Resolve("urgent-exp", store.Config.CustomStatuses, isDark: true);
+        Assert.NotEqual(lightCustom.BackgroundHex, darkCustom.BackgroundHex);
+        Assert.NotEqual(lightCustom.ForegroundHex, darkCustom.ForegroundHex);
+
+        // B8: portable workspace detection distinguishes WorkNotes\ next to exe from custom directories
+        string fakeExeDir = Path.Combine(_tempDir, "portable-app");
+        string portableDir = Path.Combine(fakeExeDir, "WorkNotes");
+        string customDir = Path.Combine(_tempDir, "Documents", "LuMemo");
+        Assert.True(WorkspaceBootstrap.IsPortableWorkspacePath(portableDir, baseDir: fakeExeDir));
+        Assert.False(WorkspaceBootstrap.IsPortableWorkspacePath(customDir, baseDir: fakeExeDir));
+    }
+
     public void Dispose()
     {
         try { Directory.Delete(_tempDir, recursive: true); } catch { }

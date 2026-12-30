@@ -1,4 +1,5 @@
 using System.Windows;
+using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using LuMemo.Core.Markdown;
 using LuMemo.Core.Models;
@@ -34,8 +35,8 @@ public partial class ReminderToastWindow : Window
         var repeat = ReminderRepeatCodec.Parse(doc.RemindRepeat);
         string timeStr = doc.RemindAt.HasValue ? doc.RemindAt.Value.LocalDateTime.ToString("MM-dd HH:mm") : "";
         HeaderBadgeText.Text = repeat == ReminderRepeat.None
-            ? $"⏰ 提醒到期 · {timeStr}"
-            : $"⏰ {repeat.ToDisplayName()}提醒 · {timeStr}";
+            ? $"提醒到期 · {timeStr}"
+            : $"{repeat.ToDisplayName()}提醒 · {timeStr}";
 
         TitleText.Text = doc.Title;
         SnippetText.Text = ExtractPreview(doc);
@@ -43,15 +44,23 @@ public partial class ReminderToastWindow : Window
 
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: true);
         Loaded += (_, _) => PositionBottomRight(stackIndex);
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
     public string NoteId => _noteId;
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        // DynamicResource bindings refresh automatically; force layout repaint for layered border crispness.
+        InvalidateVisual();
+    }
 
     public void PositionBottomRight(int stackIndex)
     {
         UpdateLayout();
         var wa = SystemParameters.WorkArea;
-        double h = ActualHeight > 40 ? ActualHeight : 138;
+        double h = ActualHeight > 40 ? ActualHeight : 142;
         Left = wa.Right - Width - 12;
         Top = Math.Max(wa.Top + 12, wa.Bottom - ((stackIndex + 1) * (h + 6)) - 8);
     }

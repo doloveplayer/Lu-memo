@@ -26,13 +26,15 @@ public sealed class DiffLineVm
 /// </summary>
 public partial class ConflictDiffWindow : Window
 {
-    private static readonly SolidColorBrush DarkLocalDiffBg = FreezeHex("#3B2610");
-    private static readonly SolidColorBrush LightLocalDiffBg = FreezeHex("#FEF3C7");
-    private static readonly SolidColorBrush DarkExtDiffBg = FreezeHex("#133524");
-    private static readonly SolidColorBrush LightExtDiffBg = FreezeHex("#DCFCE7");
-    private static readonly SolidColorBrush DarkEmptyBg = FreezeHex("#1B2130");
-    private static readonly SolidColorBrush LightEmptyBg = FreezeHex("#F1F5F9");
+    private static readonly SolidColorBrush DarkLocalDiffBg = FreezeHex("#332611");
+    private static readonly SolidColorBrush LightLocalDiffBg = FreezeHex("#FFF7E6");
+    private static readonly SolidColorBrush DarkExtDiffBg = FreezeHex("#123020");
+    private static readonly SolidColorBrush LightExtDiffBg = FreezeHex("#EAF9EE");
+    private static readonly SolidColorBrush DarkEmptyBg = FreezeHex("#1E1E21");
+    private static readonly SolidColorBrush LightEmptyBg = FreezeHex("#EFEFF4");
 
+    private readonly string _leftMarkdown;
+    private readonly string _rightMarkdown;
     private ScrollViewer? _leftScrollViewer;
     private ScrollViewer? _rightScrollViewer;
     private bool _syncingScroll;
@@ -50,9 +52,11 @@ public partial class ConflictDiffWindow : Window
         string? footerHint = null,
         bool showKeepLeftButton = true)
     {
+        _leftMarkdown = leftMarkdown;
+        _rightMarkdown = rightMarkdown;
         InitializeComponent();
 
-        TitleText.Text = dialogHeading ?? $"⚠️ 冲突版本差异对比 — {noteTitle}";
+        TitleText.Text = dialogHeading ?? $"冲突版本差异对比 — {noteTitle}";
         if (leftColumnHeader != null) LeftHeaderText.Text = leftColumnHeader;
         if (rightColumnHeader != null) RightHeaderText.Text = rightColumnHeader;
         if (keepLeftLabel != null) KeepLocalBtn.Content = keepLeftLabel;
@@ -60,11 +64,22 @@ public partial class ConflictDiffWindow : Window
         if (footerHint != null) FooterHintText.Text = footerHint;
         if (!showKeepLeftButton) KeepLocalBtn.Visibility = Visibility.Collapsed;
 
-        Closed += (_, _) => _closed = true;
-        Loaded += (_, _) => BeginComputeDiffAsync(leftMarkdown, rightMarkdown);
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) =>
+        {
+            _closed = true;
+            ThemeManager.ThemeChanged -= OnThemeChanged;
+        };
+        Loaded += (_, _) => BeginComputeDiffAsync(_leftMarkdown, _rightMarkdown);
     }
 
     public ConflictResolutionChoice Resolution { get; private set; } = ConflictResolutionChoice.Cancel;
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        if (!_closed)
+            BeginComputeDiffAsync(_leftMarkdown, _rightMarkdown);
+    }
 
     private static SolidColorBrush FreezeHex(string hex)
     {

@@ -13,14 +13,14 @@ public partial class CustomStatusDialog : Window
 {
     private static readonly (string Name, string Hex)[] Swatches =
     [
-        ("玫瑰红", "#E11D48"),
-        ("橘橙", "#EA580C"),
-        ("琥珀", "#CA8A04"),
-        ("翠绿", "#16A34A"),
-        ("青绿", "#0D9488"),
-        ("天蓝", "#0284C7"),
-        ("靛蓝", "#4F46E5"),
-        ("玫粉", "#DB2777")
+        ("玫瑰红", "#FF2D55"),
+        ("珊瑚橙", "#FF9500"),
+        ("琥珀黄", "#E5A00D"),
+        ("翠绿", "#34C759"),
+        ("青绿", "#00C7BE"),
+        ("天蓝", "#007AFF"),
+        ("靛蓝", "#5856D6"),
+        ("紫罗兰", "#AF52DE")
     ];
 
     private readonly WorkspaceController _controller;
@@ -35,13 +35,23 @@ public partial class CustomStatusDialog : Window
         UpdatePreview();
 
         Loaded += (_, _) => NameBox.Focus();
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
     public CustomStatusConfig? CreatedStatus { get; private set; }
 
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        BuildSwatches();
+        RebuildExistingList();
+        UpdatePreview();
+    }
+
     private void BuildSwatches()
     {
         SwatchesPanel.Children.Clear();
+        var outline = ThemeManager.GetBrush("BorderOuter", "#D1D1D6");
         foreach (var (name, hex) in Swatches)
         {
             var swatchBtn = new Button
@@ -59,7 +69,7 @@ public partial class CustomStatusDialog : Window
                     Width = 20,
                     Height = 20,
                     Fill = RichTextMarkdownConverter.BrushFromHex(hex),
-                    Stroke = RichTextMarkdownConverter.BrushFromHex("#CBD5E1"),
+                    Stroke = outline,
                     StrokeThickness = 1
                 }
             };
@@ -84,19 +94,19 @@ public partial class CustomStatusDialog : Window
         }
 
         ExistingSection.Visibility = Visibility.Visible;
+        bool isDark = ThemeManager.IsDarkActive;
         foreach (var st in list.ToList())
         {
-            var (fg, bg, border, dot) = NoteStatusCodec.PaletteFromAccentHex(st.Color);
-            var row = new DockPanel { Margin = new Thickness(0, 2, 0, 2) };
+            var (fg, bg, border, dot) = NoteStatusCodec.PaletteFromAccentHex(st.Color, isDark);
+            var row = new DockPanel { Margin = new Thickness(0, 3, 0, 3) };
 
             var delBtn = new Button
             {
                 Content = "删除",
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Foreground = RichTextMarkdownConverter.BrushFromHex("#DC2626"),
-                FontSize = 11,
-                Cursor = Cursors.Hand
+                Style = (Style)FindResource("GhostButton"),
+                Foreground = ThemeManager.GetBrush("DangerText", "#D70015"),
+                Padding = new Thickness(7, 2, 7, 2),
+                FontSize = 11
             };
             string id = st.Id;
             delBtn.Click += (_, _) =>
@@ -112,8 +122,8 @@ public partial class CustomStatusDialog : Window
                 Background = RichTextMarkdownConverter.BrushFromHex(bg),
                 BorderBrush = RichTextMarkdownConverter.BrushFromHex(border),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(9),
-                Padding = new Thickness(8, 2, 8, 2),
+                CornerRadius = new CornerRadius(11),
+                Padding = new Thickness(9, 2, 9, 2),
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             var sp = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
@@ -130,7 +140,7 @@ public partial class CustomStatusDialog : Window
     {
         if (PreviewPill == null) return;
         string name = string.IsNullOrWhiteSpace(NameBox.Text) ? "状态预览" : NameBox.Text.Trim();
-        var (fg, bg, border, dot) = NoteStatusCodec.PaletteFromAccentHex(HexBox.Text);
+        var (fg, bg, border, dot) = NoteStatusCodec.PaletteFromAccentHex(HexBox.Text, ThemeManager.IsDarkActive);
         PreviewLabel.Text = name;
         PreviewLabel.Foreground = RichTextMarkdownConverter.BrushFromHex(fg);
         PreviewDot.Fill = RichTextMarkdownConverter.BrushFromHex(dot);
@@ -151,7 +161,7 @@ public partial class CustomStatusDialog : Window
 
         string color = NoteStatusCodec.TryParseHexRgb(HexBox.Text, out byte r, out byte g, out byte b)
             ? $"#{r:X2}{g:X2}{b:X2}"
-            : "#2563EB";
+            : "#007AFF";
 
         CreatedStatus = _controller.AddCustomStatus(name, color);
         DialogResult = true;

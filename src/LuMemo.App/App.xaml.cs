@@ -111,7 +111,7 @@ public partial class App : Application
             WorkspaceBootstrap.SaveSelection(workspaceDir, wizard.IsPortableSelected);
 
             if (wizard.EnableAutoStart)
-                StartupRegistration.SetEnabled(true, workspaceDir);
+                StartupRegistration.SetEnabled(true, wizard.IsPortableSelected ? null : workspaceDir);
         }
 
         _controller = new WorkspaceController(

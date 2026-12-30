@@ -2,8 +2,10 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using LuMemo.App.Services;
 using LuMemo.Core.Models;
+using LuMemo.Core.Storage;
 using Microsoft.Win32;
 
 namespace LuMemo.App.Views;
@@ -23,7 +25,11 @@ public partial class SettingsWindow : Window
         InitializeComponent();
 
         LoadValues();
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
+
+    private void OnThemeChanged(object? sender, EventArgs e) => BuildThemeButtons();
 
     private void LoadValues()
     {
@@ -59,22 +65,41 @@ public partial class SettingsWindow : Window
             ("dark", "深色模式")
         };
 
+        var activeBg = ThemeManager.GetBrush("PillActiveBg", "#FFFFFF");
+        var activeFg = ThemeManager.GetBrush("PillActiveFg", "#1D1D1F");
+        var activeBorder = ThemeManager.GetBrush("PillActiveBorder", "#E5E5EA");
+        var idleFg = ThemeManager.GetBrush("TextSecondary", "#636366");
+
         foreach (var (key, label) in options)
         {
             bool active = string.Equals(_selectedTheme, key, StringComparison.OrdinalIgnoreCase);
             var btn = new Button
             {
                 Content = label,
-                Padding = new Thickness(14, 5, 14, 5),
-                Margin = new Thickness(0, 0, 8, 0),
+                Height = 28,
                 FontSize = 12,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                Background = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BgSubtle", "#FAFBFD"),
-                Foreground = active ? ThemeManager.GetBrush("PillActiveFg", "#FFFFFF") : ThemeManager.GetBrush("TextSecondary", "#475569"),
-                BorderBrush = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
+                Background = active ? activeBg : Brushes.Transparent,
+                Foreground = active ? activeFg : idleFg,
+                BorderBrush = active ? activeBorder : Brushes.Transparent,
                 BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Focusable = false
             };
+
+            var template = new ControlTemplate(typeof(Button));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            borderFactory.AppendChild(cp);
+            template.VisualTree = borderFactory;
+            btn.Template = template;
+
             string captured = key;
             btn.Click += (_, _) =>
             {
@@ -95,7 +120,13 @@ public partial class SettingsWindow : Window
         }
 
         HotkeyConflictBanner.Visibility = Visibility.Visible;
-        HotkeyConflictText.Text = $"⚠️ 以下快捷键已被其他程序占用，注册失败：{string.Join("、", conflicts)}。请点击对应输入框重新录制组合键。";
+        HotkeyConflictText.Text = $"以下快捷键已被其他程序占用，注册失败：{string.Join("、", conflicts)}。请点击对应输入框重新录制组合键。";
+    }
+
+    private void ShowHotkeyError(string message)
+    {
+        HotkeyConflictBanner.Visibility = Visibility.Visible;
+        HotkeyConflictText.Text = message;
     }
 
     private void HoverPreviewCheck_Changed(object sender, RoutedEventArgs e)
@@ -126,7 +157,7 @@ public partial class SettingsWindow : Window
 
         var mods = Keyboard.Modifiers;
         if (mods == ModifierKeys.None)
-            return; // Global hotkeys must include at least one modifier
+            return;
 
         var parts = new List<string>();
         if (mods.HasFlag(ModifierKeys.Control)) parts.Add("Ctrl");
@@ -136,6 +167,7 @@ public partial class SettingsWindow : Window
         parts.Add(FormatKeyName(key));
 
         box.Text = string.Join("+", parts);
+        HotkeyConflictBanner.Visibility = Visibility.Collapsed;
     }
 
     private static string FormatKeyName(Key key)
@@ -152,10 +184,41 @@ public partial class SettingsWindow : Window
         HkQuickDraftBox.Text = def.QuickDraft;
         HkOverviewBox.Text = def.ToggleOverview;
         HkCaptureBox.Text = def.CaptureScreenshot;
+        HotkeyConflictBanner.Visibility = Visibility.Collapsed;
     }
 
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
+        var nextHotkeys = new HotkeyConfig
+        {
+            ToggleDock = HkToggleDockBox.Text.Trim(),
+            QuickDraft = HkQuickDraftBox.Text.Trim(),
+            ToggleOverview = HkOverviewBox.Text.Trim(),
+            CaptureScreenshot = HkCaptureBox.Text.Trim()
+        };
+
+        // Issue #7 B9: pre-check local duplicate hotkeys before OS registration
+        var namedBindings = new (string Label, string Gesture)[]
+        {
+            ("显示 / 隐藏边缘收纳条", nextHotkeys.ToggleDock),
+            ("新建快速草稿", nextHotkeys.QuickDraft),
+            ("打开总览面板", nextHotkeys.ToggleOverview),
+            ("内置连续截图", nextHotkeys.CaptureScreenshot)
+        };
+
+        var seen = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (label, gesture) in namedBindings)
+        {
+            if (string.IsNullOrWhiteSpace(gesture))
+                continue;
+            if (seen.TryGetValue(gesture, out var otherLabel))
+            {
+                ShowHotkeyError($"本地快捷键重复：「{otherLabel}」与「{label}」均设置了 {gesture}，请修改为不同组合键后再保存。");
+                return;
+            }
+            seen[gesture] = label;
+        }
+
         _controller.Config.Theme = _selectedTheme;
         ThemeManager.Apply(_selectedTheme);
 
@@ -166,15 +229,10 @@ public partial class SettingsWindow : Window
         if (int.TryParse(RetentionDaysBox.Text.Trim(), out int days))
             _controller.Config.Recovery.RetentionDays = Math.Clamp(days, 1, 365);
 
-        StartupRegistration.SetEnabled(AutoStartCheck.IsChecked == true, _controller.Store.Paths.RootDirectory);
-
-        var nextHotkeys = new HotkeyConfig
-        {
-            ToggleDock = HkToggleDockBox.Text.Trim(),
-            QuickDraft = HkQuickDraftBox.Text.Trim(),
-            ToggleOverview = HkOverviewBox.Text.Trim(),
-            CaptureScreenshot = HkCaptureBox.Text.Trim()
-        };
+        // Issue #7 B8: omit --workspace when running in portable WorkNotes\ mode so moving the folder never breaks auto-start
+        string rootDir = _controller.Store.Paths.RootDirectory;
+        bool isPortable = WorkspaceBootstrap.IsPortableWorkspacePath(rootDir);
+        StartupRegistration.SetEnabled(AutoStartCheck.IsChecked == true, isPortable ? null : rootDir);
 
         var conflicts = _controller.UpdateHotkeys(nextHotkeys);
         _controller.ApplyDockSettingsChanged();
@@ -217,7 +275,8 @@ public partial class SettingsWindow : Window
         }
 
         DialogResult = true;
-        _controller.SwitchWorkspaceAndRestart(chosen, isPortable: false);
+        bool portable = WorkspaceBootstrap.IsPortableWorkspacePath(chosen);
+        _controller.SwitchWorkspaceAndRestart(chosen, isPortable: portable);
     }
 
     private void CancelButton_Click(object sender, RoutedEventArgs e)

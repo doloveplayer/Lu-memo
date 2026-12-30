@@ -10,85 +10,142 @@
         SizeToContent="WidthAndHeight"
         ResizeMode="NoResize">
     <Grid Margin="10">
-        <!-- Expanded Dock Bar (crisp layered border shadow, zero D3D9 pixel shaders) -->
+        <!-- Expanded Dock Bar (62px Cupertino Glass floating pill rail) -->
         <Border x:Name="ExpandedDock"
                 Background="{DynamicResource ShadowOuter}"
-                CornerRadius="16"
+                CornerRadius="20"
                 Padding="2,2,3,4">
-        <Border Background="{DynamicResource BgDock}"
-                BorderBrush="{DynamicResource BorderOuter}"
-                BorderThickness="1"
-                CornerRadius="14"
-                Padding="6,7"
-                Width="68">
-            <StackPanel>
-                <!-- Free-drag grip + collapse edge toggle -->
-                <Grid Margin="0,0,0,4">
-                    <TextBlock x:Name="DragGrip"
-                               Text="⋮⋮"
-                               HorizontalAlignment="Center"
-                               Foreground="{DynamicResource TextSubtle}"
-                               FontSize="12"
-                               Cursor="SizeAll"
-                               ToolTip="按住自由拖动停靠屏幕任意边缘"
-                               MouseLeftButtonDown="DragGrip_MouseLeftButtonDown"
-                               MouseLeftButtonUp="DragGrip_MouseLeftButtonUp" />
-                    <Button Content="›"
-                            HorizontalAlignment="Right"
-                            Width="16" Height="16"
-                            Padding="0,-2,0,0"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="{DynamicResource TextSubtle}"
-                            FontSize="12"
-                            Cursor="Hand"
-                            ToolTip="折叠为贴边细条"
-                            Click="CollapseButton_Click" />
+            <Border Background="{DynamicResource BgDock}"
+                    BorderBrush="{DynamicResource BorderOuter}"
+                    BorderThickness="1"
+                    CornerRadius="18"
+                    Padding="6,8,6,7"
+                    Width="62"
+                    ClipToBounds="True">
+                <Grid>
+                    <!-- Subtle 1px Top Inner Highlight -->
+                    <Border BorderBrush="{DynamicResource BorderInnerHighlight}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="17,17,0,0"
+                            Margin="-6,-8,-6,0"
+                            IsHitTestVisible="False" />
+
+                    <StackPanel>
+                        <!-- Drag Grip + Collapse Toggle -->
+                        <Grid Margin="2,0,2,6">
+                            <Border Background="Transparent"
+                                    HorizontalAlignment="Left"
+                                    Width="24" Height="18"
+                                    Cursor="SizeAll"
+                                    ToolTip="按住自由拖动停靠屏幕任意边缘"
+                                    MouseLeftButtonDown="DragGrip_MouseLeftButtonDown"
+                                    MouseLeftButtonUp="DragGrip_MouseLeftButtonUp">
+                                <Path Data="{DynamicResource IconDragGrip}"
+                                      Stretch="Uniform"
+                                      Width="10" Height="12"
+                                      Stroke="{DynamicResource TextSubtle}"
+                                      StrokeThickness="1.6"
+                                      HorizontalAlignment="Center"
+                                      VerticalAlignment="Center" />
+                            </Border>
+
+                            <Button HorizontalAlignment="Right"
+                                    Width="18" Height="18"
+                                    Style="{StaticResource GhostIconButton}"
+                                    ToolTip="折叠为贴边细条"
+                                    Click="CollapseButton_Click">
+                                <Path Data="{DynamicResource IconChevronRight}"
+                                      Stretch="Uniform"
+                                      Width="10" Height="10"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Button>
+                        </Grid>
+
+                        <Border Height="1" Background="{DynamicResource BorderSubtle}" Margin="4,0,4,5" />
+
+                        <StackPanel x:Name="TabsPanel" />
+
+                        <Button x:Name="QuickDraftButton"
+                                Width="48"
+                                Height="30"
+                                Margin="0,6,0,0"
+                                Background="{DynamicResource BgSubtle}"
+                                Foreground="{DynamicResource TextSecondary}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                Cursor="Hand"
+                                Focusable="False"
+                                ToolTip="新建快速草稿 (Ctrl+Alt+N)"
+                                Click="QuickDraftButton_Click">
+                            <Button.Template>
+                                <ControlTemplate TargetType="Button">
+                                    <Border x:Name="BtnBg"
+                                            Background="{TemplateBinding Background}"
+                                            BorderBrush="{TemplateBinding BorderBrush}"
+                                            BorderThickness="{TemplateBinding BorderThickness}"
+                                            CornerRadius="11">
+                                        <Path Data="{DynamicResource IconPlus}"
+                                              Stretch="Uniform"
+                                              Width="12" Height="12"
+                                              Stroke="{TemplateBinding Foreground}"
+                                              StrokeThickness="2"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              HorizontalAlignment="Center"
+                                              VerticalAlignment="Center" />
+                                    </Border>
+                                    <ControlTemplate.Triggers>
+                                        <Trigger Property="IsMouseOver" Value="True">
+                                            <Setter TargetName="BtnBg" Property="Background" Value="{DynamicResource BgHover}" />
+                                            <Setter TargetName="BtnBg" Property="BorderBrush" Value="{DynamicResource BorderOuter}" />
+                                            <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
+                                        </Trigger>
+                                        <Trigger Property="IsPressed" Value="True">
+                                            <Setter TargetName="BtnBg" Property="Background" Value="{DynamicResource BgPressed}" />
+                                        </Trigger>
+                                    </ControlTemplate.Triggers>
+                                </ControlTemplate>
+                            </Button.Template>
+                        </Button>
+                    </StackPanel>
                 </Grid>
-
-                <StackPanel x:Name="TabsPanel" />
-
-                <Button x:Name="QuickDraftButton"
-                        Content="+"
-                        Height="30"
-                        Margin="6,5,6,1"
-                        Background="{DynamicResource BgFooter}"
-                        Foreground="{DynamicResource TextSecondary}"
-                        BorderBrush="{DynamicResource BorderOuter}"
-                        BorderThickness="1"
-                        FontSize="16"
-                        FontWeight="SemiBold"
-                        Cursor="Hand"
-                        ToolTip="新建快速草稿 (Ctrl+Alt+N)"
-                        Click="QuickDraftButton_Click">
-                    <Button.Resources>
-                        <Style TargetType="Border">
-                            <Setter Property="CornerRadius" Value="8" />
-                        </Style>
-                    </Button.Resources>
-                </Button>
-            </StackPanel>
-        </Border>
+            </Border>
         </Border>
 
-        <!-- Collapsed Slim Edge Strip -->
+        <!-- Collapsed Slim Edge Strip: iOS Home Indicator Capsule Handle (5x68 -> 8x68 BrandPrimary on hover) -->
         <Border x:Name="CollapsedHandle"
                 Visibility="Collapsed"
-                Width="12"
-                Height="88"
-                Background="#E62563EB"
-                CornerRadius="6"
+                Width="14"
+                Height="76"
+                Background="Transparent"
                 Cursor="Hand"
-                ToolTip="点击展开 Lu-memo 收纳条 (Ctrl+Alt+Space)"
+                ToolTip="点击展开 Lu-memo 收纳条 (Ctrl+Alt+Space) · 右键菜单"
                 MouseLeftButtonUp="CollapsedHandle_MouseLeftButtonUp"
                 MouseEnter="CollapsedHandle_MouseEnter"
                 MouseLeave="CollapsedHandle_MouseLeave">
-            <TextBlock Text="‹"
-                       Foreground="White"
-                       HorizontalAlignment="Center"
-                       VerticalAlignment="Center"
-                       FontSize="13"
-                       FontWeight="Bold" />
+            <Grid HorizontalAlignment="Center" VerticalAlignment="Center">
+                <Border x:Name="HandleBar"
+                        Width="5"
+                        Height="68"
+                        CornerRadius="4"
+                        Background="{DynamicResource EdgeHandleIdle}"
+                        Opacity="0.82"
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center" />
+                <Ellipse x:Name="HandleOverdueDot"
+                         Visibility="Collapsed"
+                         Width="6"
+                         Height="6"
+                         Fill="#FF3B30"
+                         Stroke="#FFFFFF"
+                         StrokeThickness="1"
+                         HorizontalAlignment="Center"
+                         VerticalAlignment="Top"
+                         Margin="0,3,0,0" />
+            </Grid>
         </Border>
     </Grid>
 </Window>

@@ -57,7 +57,7 @@ public partial class PinnedImageWindow : Window
         return b;
     }
 
-    private readonly string _imageFullPath;
+    private string _imageFullPath;
     private readonly string _label;
     private readonly Action<string>? _onImageSaved;
     private readonly List<CaptureAnnotation> _annotations = [];
@@ -138,6 +138,17 @@ public partial class PinnedImageWindow : Window
     }
 
     public string ImageFullPath => _imageFullPath;
+
+    /// <summary>
+    /// Updates the backing file path when the owning note or project directory is renamed/relocated,
+    /// so subsequent secondary annotation saves write directly to the moved asset location.
+    /// </summary>
+    public void RemapImagePath(string newFullPath)
+    {
+        if (string.IsNullOrWhiteSpace(newFullPath))
+            return;
+        _imageFullPath = System.IO.Path.GetFullPath(newFullPath);
+    }
 
     public void ReloadImageFromDisk()
     {

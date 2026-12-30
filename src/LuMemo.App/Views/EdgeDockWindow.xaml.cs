@@ -40,7 +40,12 @@ public partial class EdgeDockWindow : Window
         };
 
         SourceInitialized += (_, _) => NativeMethods.ApplyToolWindowStyle(this, noActivate: true);
-        ExpandedDock.ContextMenu = BuildDockContextMenu();
+
+        // Issue #7 B8: share identical ContextMenu on BOTH ExpandedDock and CollapsedHandle
+        var sharedMenu = BuildDockContextMenu();
+        ExpandedDock.ContextMenu = sharedMenu;
+        CollapsedHandle.ContextMenu = sharedMenu;
+
         Loaded += (_, _) =>
         {
             RefreshTabs();
@@ -50,7 +55,12 @@ public partial class EdgeDockWindow : Window
         Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
-    private void OnThemeChanged(object? sender, EventArgs e) => RefreshTabs();
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        RefreshTabs();
+        if (!CollapsedHandle.IsMouseOver)
+            HandleBar.Background = ThemeManager.GetBrush("EdgeHandleIdle", "#B0B0B6");
+    }
 
     public void UpdateHoverConfig()
     {
@@ -68,18 +78,24 @@ public partial class EdgeDockWindow : Window
     {
         TabsPanel.Children.Clear();
 
+        var now = DateTimeOffset.Now;
+        bool anyOverdue = _controller.Notes.Any(n => n.RemindAt.HasValue && n.RemindAt.Value <= now);
+        HandleOverdueDot.Visibility = anyOverdue ? Visibility.Visible : Visibility.Collapsed;
+
         // 1. Overview tab
         TabsPanel.Children.Add(BuildDockButton(
             label: "总览",
+            dotColorHex: null,
             isActive: false,
             hasUnread: false,
             overdueCount: 0,
-            onClick: () => _controller.ToggleOverview()));
+            onClick: () => _controller.ToggleOverview(),
+            tooltip: "总览面板 (Ctrl+Alt+O)"));
 
         // 2. Drafts tab
         var drafts = _controller.GetNotesForGroup(null);
         bool draftsUnread = drafts.Any(n => n.HasExternalUpdate);
-        int draftsOverdue = drafts.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= DateTimeOffset.Now);
+        int draftsOverdue = drafts.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= now);
         var lastNote = _controller.Config.LastActiveNoteId != null
             ? _controller.FindNote(_controller.Config.LastActiveNoteId)
             : null;
@@ -87,6 +103,7 @@ public partial class EdgeDockWindow : Window
 
         TabsPanel.Children.Add(BuildDockButton(
             label: "草稿",
+            dotColorHex: null,
             isActive: draftsActive,
             hasUnread: draftsUnread,
             overdueCount: draftsOverdue,
@@ -104,8 +121,8 @@ public partial class EdgeDockWindow : Window
             TabsPanel.Children.Add(new Border
             {
                 Height = 1,
-                Margin = new Thickness(8, 5, 8, 5),
-                Background = ThemeManager.GetBrush("BorderDefault", "#E2E8F0")
+                Margin = new Thickness(6, 5, 6, 5),
+                Background = ThemeManager.GetBrush("BorderDefault", "#E5E5EA")
             });
         }
 
@@ -113,12 +130,13 @@ public partial class EdgeDockWindow : Window
         {
             var projNotes = _controller.GetNotesForGroup(proj.Id);
             bool unread = projNotes.Any(n => n.HasExternalUpdate);
-            int overdue = projNotes.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= DateTimeOffset.Now);
+            int overdue = projNotes.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= now);
             bool isActive = lastNote != null && string.Equals(lastNote.Project, proj.Id, StringComparison.OrdinalIgnoreCase);
 
-            string shortName = proj.Name.Length > 4 ? proj.Name[..4] : proj.Name;
+            string shortName = proj.Name.Length > 3 ? proj.Name[..3] : proj.Name;
             TabsPanel.Children.Add(BuildDockButton(
                 label: shortName,
+                dotColorHex: proj.Color,
                 isActive: isActive,
                 hasUnread: unread,
                 overdueCount: overdue,
@@ -129,32 +147,71 @@ public partial class EdgeDockWindow : Window
 
     private WpfButton BuildDockButton(
         string label,
+        string? dotColorHex,
         bool isActive,
         bool hasUnread,
         int overdueCount,
         Action onClick,
         string? tooltip = null)
     {
-        var grid = new Grid { Width = 52, Height = 32 };
+        var grid = new Grid { Width = 48, Height = 36 };
 
-        var text = new TextBlock
+        // Left 3px BrandPrimary capsule indicator when active
+        if (isActive)
         {
-            Text = label,
-            FontSize = 12,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = isActive
-                ? ThemeManager.GetBrush("AccentText", "#1D4ED8")
-                : ThemeManager.GetBrush("TextSecondary", "#334155"),
+            grid.Children.Add(new Border
+            {
+                Width = 3,
+                Height = 16,
+                CornerRadius = new CornerRadius(1.5),
+                Background = ThemeManager.GetBrush("BrandPrimary", "#007AFF"),
+                HorizontalAlignment = WpfHorizontalAlignment.Left,
+                VerticalAlignment = WpfVerticalAlignment.Center,
+                Margin = new Thickness(1, 0, 0, 0)
+            });
+        }
+
+        var contentStack = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
             HorizontalAlignment = WpfHorizontalAlignment.Center,
             VerticalAlignment = WpfVerticalAlignment.Center
         };
-        grid.Children.Add(text);
+
+        // 6px project color dot for project groups
+        if (!string.IsNullOrWhiteSpace(dotColorHex))
+        {
+            SolidColorBrush dotBrush;
+            try { dotBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(dotColorHex)); }
+            catch { dotBrush = ThemeManager.GetBrush("BrandPrimary", "#007AFF"); }
+
+            contentStack.Children.Add(new Ellipse
+            {
+                Width = 6,
+                Height = 6,
+                Fill = dotBrush,
+                Margin = new Thickness(0, 0, 3.5, 0),
+                VerticalAlignment = WpfVerticalAlignment.Center
+            });
+        }
+
+        contentStack.Children.Add(new TextBlock
+        {
+            Text = label,
+            FontSize = 11.5,
+            FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold,
+            Foreground = isActive
+                ? ThemeManager.GetBrush("AccentText", "#0066D6")
+                : ThemeManager.GetBrush("TextSecondary", "#636366"),
+            VerticalAlignment = WpfVerticalAlignment.Center
+        });
+        grid.Children.Add(contentStack);
 
         if (overdueCount > 0)
         {
             var badge = new Border
             {
-                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#F59E0B")),
+                Background = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#FF3B30")),
                 CornerRadius = new CornerRadius(7),
                 MinWidth = 14,
                 Height = 14,
@@ -166,7 +223,7 @@ public partial class EdgeDockWindow : Window
                 {
                     Text = overdueCount.ToString(),
                     Foreground = WpfBrushes.White,
-                    FontSize = 9.5,
+                    FontSize = 9,
                     FontWeight = FontWeights.Bold,
                     HorizontalAlignment = WpfHorizontalAlignment.Center,
                     VerticalAlignment = WpfVerticalAlignment.Center
@@ -178,11 +235,11 @@ public partial class EdgeDockWindow : Window
         {
             var dot = new Ellipse
             {
-                Width = 7,
-                Height = 7,
-                Fill = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#2563EB")),
-                Stroke = WpfBrushes.White,
-                StrokeThickness = 1.5,
+                Width = 6,
+                Height = 6,
+                Fill = ThemeManager.GetBrush("BrandPrimary", "#007AFF"),
+                Stroke = ThemeManager.GetBrush("BgWindow", "#FFFFFF"),
+                StrokeThickness = 1.2,
                 HorizontalAlignment = WpfHorizontalAlignment.Right,
                 VerticalAlignment = WpfVerticalAlignment.Top,
                 Margin = new Thickness(0, 3, 3, 0)
@@ -193,11 +250,12 @@ public partial class EdgeDockWindow : Window
         var btn = new WpfButton
         {
             Content = grid,
-            Height = 34,
+            Width = 48,
+            Height = 36,
             Margin = new Thickness(0, 2, 0, 2),
             Padding = new Thickness(0),
-            Background = isActive ? ThemeManager.GetBrush("AccentBg", "#EFF6FF") : WpfBrushes.Transparent,
-            BorderBrush = isActive ? ThemeManager.GetBrush("AccentBorder", "#BFDBFE") : WpfBrushes.Transparent,
+            Background = isActive ? ThemeManager.GetBrush("AccentBg", "#E8F2FF") : WpfBrushes.Transparent,
+            BorderBrush = isActive ? ThemeManager.GetBrush("AccentBorder", "#B3D7FF") : WpfBrushes.Transparent,
             BorderThickness = new Thickness(1),
             Cursor = System.Windows.Input.Cursors.Hand,
             Focusable = false,
@@ -206,7 +264,8 @@ public partial class EdgeDockWindow : Window
 
         var template = new ControlTemplate(typeof(WpfButton));
         var borderFactory = new FrameworkElementFactory(typeof(Border));
-        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(9));
+        borderFactory.Name = "TabRoot";
+        borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(11));
         borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
         borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
         borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
@@ -215,8 +274,15 @@ public partial class EdgeDockWindow : Window
         cpFactory.SetValue(ContentPresenter.VerticalAlignmentProperty, WpfVerticalAlignment.Center);
         borderFactory.AppendChild(cpFactory);
         template.VisualTree = borderFactory;
-        btn.Template = template;
 
+        if (!isActive)
+        {
+            var hoverTrigger = new Trigger { Property = UIElement.IsMouseOverProperty, Value = true };
+            hoverTrigger.Setters.Add(new Setter(Border.BackgroundProperty, new DynamicResourceExtension("BgHover"), "TabRoot"));
+            template.Triggers.Add(hoverTrigger);
+        }
+
+        btn.Template = template;
         btn.Click += (_, _) => onClick();
         return btn;
     }
@@ -226,6 +292,12 @@ public partial class EdgeDockWindow : Window
         _isCollapsed = collapsed;
         ExpandedDock.Visibility = collapsed ? Visibility.Collapsed : Visibility.Visible;
         CollapsedHandle.Visibility = collapsed ? Visibility.Visible : Visibility.Collapsed;
+        if (collapsed)
+        {
+            HandleBar.Width = 5;
+            HandleBar.Opacity = 0.82;
+            HandleBar.Background = ThemeManager.GetBrush("EdgeHandleIdle", "#B0B0B6");
+        }
         UpdateLayout();
         SnapToConfiguredEdge();
     }
@@ -236,11 +308,20 @@ public partial class EdgeDockWindow : Window
 
     private void CollapsedHandle_MouseEnter(object sender, WpfMouseEventArgs e)
     {
+        HandleBar.Width = 8;
+        HandleBar.Opacity = 1.0;
+        HandleBar.Background = ThemeManager.GetBrush("BrandPrimary", "#007AFF");
         if (_isCollapsed && _controller.Config.Dock.HoverPreview)
             _hoverTimer.Start();
     }
 
-    private void CollapsedHandle_MouseLeave(object sender, WpfMouseEventArgs e) => _hoverTimer.Stop();
+    private void CollapsedHandle_MouseLeave(object sender, WpfMouseEventArgs e)
+    {
+        _hoverTimer.Stop();
+        HandleBar.Width = 5;
+        HandleBar.Opacity = 0.82;
+        HandleBar.Background = ThemeManager.GetBrush("EdgeHandleIdle", "#B0B0B6");
+    }
 
     private void QuickDraftButton_Click(object sender, RoutedEventArgs e) =>
         _controller.CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
@@ -249,21 +330,25 @@ public partial class EdgeDockWindow : Window
     {
         var menu = new ContextMenu();
 
-        var newDraft = new MenuItem { Header = "+ 新建快速草稿" };
+        var newDraft = new MenuItem { Header = "新建快速草稿" };
         newDraft.Click += (_, _) => _controller.CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
         menu.Items.Add(newDraft);
 
-        var manageProj = new MenuItem { Header = "🗂 新增 / 管理项目分组..." };
+        var openOverview = new MenuItem { Header = "打开总览面板" };
+        openOverview.Click += (_, _) => _controller.ToggleOverview();
+        menu.Items.Add(openOverview);
+
+        var manageProj = new MenuItem { Header = "新增 / 管理项目分组..." };
         manageProj.Click += (_, _) => _controller.OpenWorkspaceManager(0);
         menu.Items.Add(manageProj);
 
         menu.Items.Add(new Separator());
 
-        var settings = new MenuItem { Header = "⚙ 设置（主题 / 快捷键 / 工作区）..." };
+        var settings = new MenuItem { Header = "设置（主题 / 快捷键 / 工作区）..." };
         settings.Click += (_, _) => _controller.OpenSettingsWindow();
         menu.Items.Add(settings);
 
-        var openFolder = new MenuItem { Header = "📁 打开本地工作区目录" };
+        var openFolder = new MenuItem { Header = "打开本地工作区目录" };
         openFolder.Click += (_, _) => _controller.OpenWorkspaceInExplorer();
         menu.Items.Add(openFolder);
 
@@ -275,14 +360,12 @@ public partial class EdgeDockWindow : Window
         if (!_controller.Config.Dock.Draggable)
             return;
 
-        // Free drag across monitors, then snap cleanly to nearest screen edge on release
         DragMove();
         SnapAfterManualDrag();
     }
 
     private void DragGrip_MouseLeftButtonUp(object sender, WpfMouseButtonEventArgs e)
     {
-        // Handled right after DragMove returns
     }
 
     private void SnapAfterManualDrag()
@@ -319,7 +402,7 @@ public partial class EdgeDockWindow : Window
     {
         UpdateLayout();
         var workArea = explicitWorkArea ?? GetCurrentMonitorWorkAreaDip();
-        double w = ActualWidth > 0 ? ActualWidth : 88;
+        double w = ActualWidth > 0 ? ActualWidth : 82;
         double h = ActualHeight > 0 ? ActualHeight : 320;
         double ratio = Math.Clamp(_controller.Config.Dock.OffsetRatio, 0.12, 0.88);
 
@@ -333,7 +416,7 @@ public partial class EdgeDockWindow : Window
                 Top = workArea.Top - 4;
                 Left = Math.Clamp(workArea.Left + (workArea.Width * ratio) - (w / 2.0), workArea.Left + 12, workArea.Right - w - 12);
                 break;
-            default: // right
+            default:
                 Left = workArea.Right - w + 4;
                 Top = Math.Clamp(workArea.Top + (workArea.Height * ratio) - (h / 2.0), workArea.Top + 12, workArea.Bottom - h - 12);
                 break;

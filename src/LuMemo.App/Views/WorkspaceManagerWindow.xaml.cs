@@ -14,13 +14,13 @@ public partial class WorkspaceManagerWindow : Window
 {
     private static readonly string[] ProjectColors =
     [
-        "#2563EB", "#7C3AED", "#10B981", "#F59E0B",
-        "#E11D48", "#0EA5E9", "#EC4899", "#64748B"
+        "#007AFF", "#7C3AED", "#34C759", "#FF9F0A",
+        "#FF3B30", "#32ADE6", "#FF2D55", "#8E8E93"
     ];
 
     private readonly WorkspaceController _controller;
     private int _activeTab;
-    private string _selectedColor = "#2563EB";
+    private string _selectedColor = "#007AFF";
 
     public WorkspaceManagerWindow(WorkspaceController controller, int initialTab = 0)
     {
@@ -30,6 +30,16 @@ public partial class WorkspaceManagerWindow : Window
 
         BuildColorSwatches();
         SwitchTab(_activeTab);
+
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
+    }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        BuildColorSwatches();
+        RebuildTabHeaders();
+        RefreshCurrentTab();
     }
 
     private void SwitchTab(int index)
@@ -48,22 +58,42 @@ public partial class WorkspaceManagerWindow : Window
     {
         TabsStrip.Children.Clear();
         string[] labels = ["项目管理", "归档库", "回收站", "备份与清理"];
+
+        var activeBg = ThemeManager.GetBrush("PillActiveBg", "#FFFFFF");
+        var activeFg = ThemeManager.GetBrush("PillActiveFg", "#1D1D1F");
+        var activeBorder = ThemeManager.GetBrush("PillActiveBorder", "#E5E5EA");
+        var idleFg = ThemeManager.GetBrush("TextSecondary", "#636366");
+
         for (int i = 0; i < labels.Length; i++)
         {
             bool active = i == _activeTab;
             var btn = new Button
             {
                 Content = labels[i],
-                Padding = new Thickness(12, 5, 12, 5),
-                Margin = new Thickness(0, 0, 6, 0),
+                Height = 28,
                 FontSize = 12,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                Background = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BgWindow", "#FFFFFF"),
-                Foreground = active ? ThemeManager.GetBrush("PillActiveFg", "#FFFFFF") : ThemeManager.GetBrush("TextSecondary", "#475569"),
-                BorderBrush = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
+                Background = active ? activeBg : Brushes.Transparent,
+                Foreground = active ? activeFg : idleFg,
+                BorderBrush = active ? activeBorder : Brushes.Transparent,
                 BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Focusable = false
             };
+
+            var template = new ControlTemplate(typeof(Button));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            borderFactory.AppendChild(cp);
+            template.VisualTree = borderFactory;
+            btn.Template = template;
+
             int captured = i;
             btn.Click += (_, _) => SwitchTab(captured);
             TabsStrip.Children.Add(btn);
@@ -91,13 +121,13 @@ public partial class WorkspaceManagerWindow : Window
             bool sel = string.Equals(_selectedColor, hex, StringComparison.OrdinalIgnoreCase);
             var dot = new Border
             {
-                Width = 20,
-                Height = 20,
-                CornerRadius = new CornerRadius(10),
+                Width = 22,
+                Height = 22,
+                CornerRadius = new CornerRadius(11),
                 Background = RichTextMarkdownConverter.BrushFromHex(hex),
-                BorderBrush = sel ? ThemeManager.GetBrush("TextPrimary", "#0F172A") : Brushes.Transparent,
+                BorderBrush = sel ? ThemeManager.GetBrush("TextPrimary", "#1D1D1F") : Brushes.Transparent,
                 BorderThickness = new Thickness(sel ? 2 : 0),
-                Margin = new Thickness(0, 0, 6, 0),
+                Margin = new Thickness(0, 0, 7, 0),
                 Cursor = Cursors.Hand,
                 ToolTip = hex
             };
@@ -118,7 +148,7 @@ public partial class WorkspaceManagerWindow : Window
 
         if (ordered.Count == 0)
         {
-            ProjectsListPanel.Children.Add(BuildEmptyHint("暂无项目，可在上方新增自定义项目。"));
+            ProjectsListPanel.Children.Add(BuildEmptyHint("当前仅启用默认草稿区，可在上方按需新增项目分组。"));
             return;
         }
 
@@ -130,12 +160,12 @@ public partial class WorkspaceManagerWindow : Window
 
             var card = new Border
             {
-                Background = ThemeManager.GetBrush("BgSubtle", "#FAFBFD"),
-                BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
+                Background = ThemeManager.GetBrush("BgSubtle", "#F2F2F7"),
+                BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E5E5EA"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 7, 10, 7),
-                Margin = new Thickness(0, 0, 0, 7),
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12, 8, 10, 8),
+                Margin = new Thickness(0, 0, 0, 8),
                 Opacity = proj.Archived ? 0.6 : 1.0
             };
 
@@ -152,7 +182,7 @@ public partial class WorkspaceManagerWindow : Window
             downBtn.IsEnabled = idx < ordered.Count - 1;
             actions.Children.Add(downBtn);
 
-            var cycleColorBtn = BuildTinyAction("🎨", "切换颜色", () =>
+            var cycleColorBtn = BuildTinyAction("换色", "切换分组颜色", () =>
             {
                 int cur = Array.FindIndex(ProjectColors, c => c.Equals(proj.Color, StringComparison.OrdinalIgnoreCase));
                 proj.Color = ProjectColors[(cur + 1) % ProjectColors.Length];
@@ -180,8 +210,7 @@ public partial class WorkspaceManagerWindow : Window
                     ? $"已删除分组「{proj.Name}」，{noteCount} 篇便笺已安全迁回草稿区"
                     : $"已删除分组「{proj.Name}」";
                 RefreshProjects();
-            });
-            delBtn.Foreground = RichTextMarkdownConverter.BrushFromHex("#DC2626");
+            }, isDanger: true);
             actions.Children.Add(delBtn);
 
             row.Children.Add(actions);
@@ -192,7 +221,7 @@ public partial class WorkspaceManagerWindow : Window
                 Width = 10,
                 Height = 10,
                 Fill = RichTextMarkdownConverter.BrushFromHex(proj.Color),
-                Margin = new Thickness(0, 0, 8, 0),
+                Margin = new Thickness(0, 0, 9, 0),
                 VerticalAlignment = VerticalAlignment.Center
             });
 
@@ -200,10 +229,11 @@ public partial class WorkspaceManagerWindow : Window
             {
                 Text = proj.Name,
                 Width = 175,
-                FontSize = 12.5,
+                FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Background = Brushes.Transparent,
-                Foreground = ThemeManager.GetBrush("TextPrimary", "#0F172A"),
+                Foreground = ThemeManager.GetBrush("TextPrimary", "#1D1D1F"),
+                CaretBrush = ThemeManager.GetBrush("TextPrimary", "#1D1D1F"),
                 BorderThickness = new Thickness(0),
                 VerticalContentAlignment = VerticalAlignment.Center,
                 ToolTip = "直接编辑名称，失焦或按回车保存"
@@ -224,7 +254,7 @@ public partial class WorkspaceManagerWindow : Window
             {
                 Text = badgeText,
                 FontSize = 11,
-                Foreground = ThemeManager.GetBrush("TextMuted", "#64748B"),
+                Foreground = ThemeManager.GetBrush("TextMuted", "#8E8E93"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(6, 0, 0, 0)
             });
@@ -241,7 +271,7 @@ public partial class WorkspaceManagerWindow : Window
         if (string.IsNullOrEmpty(trimmed) || trimmed == proj.Name)
             return;
         _controller.RenameProject(proj, trimmed);
-        StatusFooterText.Text = $"已重命名为「{trimmed}」（目录已同步迁移）";
+        StatusFooterText.Text = $"已重命名为「{trimmed}」（目录与图片路径已同步迁移）";
         RefreshProjects();
     }
 
@@ -293,7 +323,7 @@ public partial class WorkspaceManagerWindow : Window
         var archived = _controller.Store.LoadArchivedNotes();
         if (archived.Count == 0)
         {
-            ArchiveListPanel.Children.Add(BuildEmptyHint("归档库为空。可在任意便笺右上角「⋯ → 归档此便笺」归档已完结工作。"));
+            ArchiveListPanel.Children.Add(BuildEmptyHint("归档库为空。可在任意便笺底栏「更多 → 归档此便笺」归档已完结工作。"));
             return;
         }
 
@@ -302,12 +332,12 @@ public partial class WorkspaceManagerWindow : Window
             var captured = note;
             var card = new Border
             {
-                Background = ThemeManager.GetBrush("BgSubtle", "#FAFBFD"),
-                BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
+                Background = ThemeManager.GetBrush("BgSubtle", "#F2F2F7"),
+                BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E5E5EA"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(11, 8, 11, 8),
-                Margin = new Thickness(0, 0, 0, 7)
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12, 9, 10, 9),
+                Margin = new Thickness(0, 0, 0, 8)
             };
 
             var row = new DockPanel();
@@ -325,7 +355,7 @@ public partial class WorkspaceManagerWindow : Window
                 _controller.Store.DeleteNoteToRecovery(captured);
                 StatusFooterText.Text = $"已将「{captured.Title}」移入回收站";
                 RefreshArchive();
-            }));
+            }, isDanger: true));
             row.Children.Add(actions);
 
             var info = new StackPanel();
@@ -334,7 +364,7 @@ public partial class WorkspaceManagerWindow : Window
                 Text = captured.Title,
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
-                Foreground = ThemeManager.GetBrush("TextPrimary", "#0F172A")
+                Foreground = ThemeManager.GetBrush("TextPrimary", "#1D1D1F")
             });
             string proj = captured.IsDraft
                 ? "草稿"
@@ -343,7 +373,7 @@ public partial class WorkspaceManagerWindow : Window
             {
                 Text = $"{proj} · 更新于 {captured.UpdatedAt:yyyy-MM-dd HH:mm}",
                 FontSize = 11,
-                Foreground = ThemeManager.GetBrush("TextMuted", "#64748B"),
+                Foreground = ThemeManager.GetBrush("TextMuted", "#8E8E93"),
                 Margin = new Thickness(0, 2, 0, 0)
             });
             row.Children.Add(info);
@@ -374,12 +404,12 @@ public partial class WorkspaceManagerWindow : Window
             var captured = item;
             var card = new Border
             {
-                Background = ThemeManager.GetBrush("BgSubtle", "#FAFBFD"),
-                BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
+                Background = ThemeManager.GetBrush("BgSubtle", "#F2F2F7"),
+                BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E5E5EA"),
                 BorderThickness = new Thickness(1),
-                CornerRadius = new CornerRadius(8),
-                Padding = new Thickness(10, 7, 10, 7),
-                Margin = new Thickness(0, 0, 0, 6)
+                CornerRadius = new CornerRadius(12),
+                Padding = new Thickness(12, 8, 10, 8),
+                Margin = new Thickness(0, 0, 0, 7)
             };
 
             var row = new DockPanel();
@@ -403,23 +433,25 @@ public partial class WorkspaceManagerWindow : Window
             var titleLine = new StackPanel { Orientation = Orientation.Horizontal };
             titleLine.Children.Add(new Border
             {
-                Background = ThemeManager.GetBrush("AccentBg", "#EFF6FF"),
-                CornerRadius = new CornerRadius(4),
-                Padding = new Thickness(5, 1, 5, 1),
-                Margin = new Thickness(0, 0, 6, 0),
+                Background = ThemeManager.GetBrush("AccentBg", "#E8F2FF"),
+                BorderBrush = ThemeManager.GetBrush("AccentBorder", "#B3D7FF"),
+                BorderThickness = new Thickness(1),
+                CornerRadius = new CornerRadius(6),
+                Padding = new Thickness(6, 1, 6, 1),
+                Margin = new Thickness(0, 0, 7, 0),
                 Child = new TextBlock
                 {
                     Text = captured.Kind,
                     FontSize = 10,
                     FontWeight = FontWeights.SemiBold,
-                    Foreground = ThemeManager.GetBrush("AccentText", "#1D4ED8")
+                    Foreground = ThemeManager.GetBrush("AccentText", "#0066D6")
                 }
             });
             titleLine.Children.Add(new TextBlock
             {
                 Text = captured.FileName,
                 FontSize = 12,
-                Foreground = ThemeManager.GetBrush("TextPrimary", "#0F172A"),
+                Foreground = ThemeManager.GetBrush("TextPrimary", "#1D1D1F"),
                 TextTrimming = TextTrimming.CharacterEllipsis
             });
             info.Children.Add(titleLine);
@@ -428,8 +460,8 @@ public partial class WorkspaceManagerWindow : Window
             {
                 Text = $"{FormatSize(captured.SizeBytes)} · {captured.LastWriteTime:yyyy-MM-dd HH:mm}",
                 FontSize = 10.5,
-                Foreground = ThemeManager.GetBrush("TextMuted", "#64748B"),
-                Margin = new Thickness(0, 2, 0, 0)
+                Foreground = ThemeManager.GetBrush("TextMuted", "#8E8E93"),
+                Margin = new Thickness(0, 3, 0, 0)
             });
             row.Children.Add(info);
 
@@ -509,19 +541,16 @@ public partial class WorkspaceManagerWindow : Window
 
     #endregion
 
-    private Button BuildTinyAction(string text, string tooltip, Action onClick)
+    private Button BuildTinyAction(string text, string tooltip, Action onClick, bool isDanger = false)
     {
         var btn = new Button
         {
             Content = text,
-            Padding = new Thickness(7, 3, 7, 3),
-            Margin = new Thickness(4, 0, 0, 0),
+            Height = 26,
+            Padding = new Thickness(9, 0, 9, 0),
+            Margin = new Thickness(5, 0, 0, 0),
             FontSize = 11,
-            Background = ThemeManager.GetBrush("BgWindow", "#FFFFFF"),
-            Foreground = ThemeManager.GetBrush("TextSecondary", "#475569"),
-            BorderBrush = ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
-            BorderThickness = new Thickness(1),
-            Cursor = Cursors.Hand,
+            Style = (Style)FindResource(isDanger ? "DangerButton" : "SecondaryButton"),
             ToolTip = tooltip
         };
         btn.Click += (_, _) => onClick();
@@ -531,11 +560,11 @@ public partial class WorkspaceManagerWindow : Window
     private static TextBlock BuildEmptyHint(string text) => new()
     {
         Text = text,
-        Foreground = ThemeManager.GetBrush("TextSubtle", "#94A3B8"),
+        Foreground = ThemeManager.GetBrush("TextSubtle", "#AEAEB2"),
         FontSize = 12.5,
         HorizontalAlignment = HorizontalAlignment.Center,
         TextWrapping = TextWrapping.Wrap,
-        Margin = new Thickness(12, 48, 12, 0)
+        Margin = new Thickness(12, 52, 12, 0)
     };
 
     private static string FormatSize(long bytes) => bytes switch

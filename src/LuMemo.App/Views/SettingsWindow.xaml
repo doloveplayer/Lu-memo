@@ -8,193 +8,240 @@
         Topmost="True"
         ShowInTaskbar="False"
         SizeToContent="Height"
-        Width="480"
+        Width="496"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
         KeyDown="Window_KeyDown">
-    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="14" Padding="2,2,3,4">
-        <Border Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" CornerRadius="12" Padding="16,14">
-            <StackPanel>
-                <!-- Header -->
-                <DockPanel Margin="0,0,0,12" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                    <Button DockPanel.Dock="Right" Content="×" Width="24" Height="24" Background="Transparent" BorderThickness="0" Foreground="{DynamicResource TextMuted}" FontSize="15" Cursor="Hand" Click="CancelButton_Click" />
-                    <TextBlock Text="⚙ 设置" FontSize="14.5" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
-                </DockPanel>
+    <Border Margin="6" Background="{DynamicResource ShadowOuter}" CornerRadius="20" Padding="2,2,3,4">
+        <Border Background="{DynamicResource BgWindow}"
+                BorderBrush="{DynamicResource BorderOuter}"
+                BorderThickness="1"
+                CornerRadius="18"
+                ClipToBounds="True">
+            <Grid>
+                <!-- Subtle 1px Top Inner Highlight -->
+                <Border BorderBrush="{DynamicResource BorderInnerHighlight}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="17,17,0,0"
+                        IsHitTestVisible="False"
+                        Panel.ZIndex="10" />
 
-                <!-- Workspace Location Section -->
-                <TextBlock Text="本地工作区目录" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
-                <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="9" Padding="10,8" Margin="0,0,0,14">
-                    <DockPanel>
-                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
-                            <Button Content="打开"
-                                    Click="OpenWorkspaceButton_Click"
-                                    Background="{DynamicResource BgWindow}"
-                                    Foreground="{DynamicResource TextSecondary}"
-                                    BorderBrush="{DynamicResource BorderOuter}"
-                                    BorderThickness="1"
-                                    Padding="8,3"
-                                    FontSize="11.5"
-                                    Margin="0,0,5,0"
-                                    Cursor="Hand" />
-                            <Button Content="切换目录..."
-                                    Click="SwitchWorkspaceButton_Click"
-                                    Background="{DynamicResource AccentBg}"
-                                    Foreground="{DynamicResource AccentText}"
-                                    BorderBrush="{DynamicResource AccentBorder}"
-                                    BorderThickness="1"
-                                    Padding="8,3"
-                                    FontSize="11.5"
-                                    FontWeight="SemiBold"
-                                    Cursor="Hand" />
-                        </StackPanel>
-                        <TextBlock x:Name="WorkspacePathLabel"
-                                   FontSize="11.5"
-                                   FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
-                                   Foreground="{DynamicResource TextBody}"
-                                   VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" />
-                    </DockPanel>
-                </Border>
-
-                <!-- Theme Section -->
-                <TextBlock Text="外观主题" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
-                <StackPanel x:Name="ThemeButtonsPanel" Orientation="Horizontal" Margin="0,0,0,14" />
-
-                <!-- Behavior Section -->
-                <TextBlock Text="启动与交互" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="0,0,0,6" />
-                <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,14">
-                    <StackPanel>
-                        <CheckBox x:Name="AutoStartCheck"
-                                  Content="开机自动启动（后台静默停靠在屏幕边缘）"
-                                  Foreground="{DynamicResource TextBody}"
-                                  FontSize="12.5"
-                                  Margin="0,0,0,8" />
-
-                        <CheckBox x:Name="HoverPreviewCheck"
-                                  Content="鼠标停靠边缘细条时自动展开收纳条（永不抢焦点）"
-                                  Foreground="{DynamicResource TextBody}"
-                                  FontSize="12.5"
-                                  Margin="0,0,0,6"
-                                  Checked="HoverPreviewCheck_Changed"
-                                  Unchecked="HoverPreviewCheck_Changed" />
-
-                        <DockPanel x:Name="HoverDelayRow" Margin="22,0,0,8">
-                            <TextBlock x:Name="HoverDelayValueText"
-                                       DockPanel.Dock="Right"
-                                       Text="300 ms"
-                                       Width="52"
-                                       TextAlignment="Right"
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource TextMuted}"
-                                       VerticalAlignment="Center" />
-                            <TextBlock Text="悬停触发延迟"
-                                       FontSize="11.5"
-                                       Foreground="{DynamicResource TextMuted}"
-                                       VerticalAlignment="Center"
-                                       Margin="0,0,10,0" />
-                            <Slider x:Name="HoverDelaySlider"
-                                    Minimum="150"
-                                    Maximum="800"
-                                    TickFrequency="50"
-                                    IsSnapToTickEnabled="True"
-                                    Value="300"
-                                    VerticalAlignment="Center"
-                                    ValueChanged="HoverDelaySlider_ValueChanged" />
-                        </DockPanel>
-
-                        <CheckBox x:Name="NotifyWaitingReviewCheck"
-                                  Content="外部将便笺状态改为「待人工审核」时弹出轻通知"
-                                  Foreground="{DynamicResource TextBody}"
-                                  FontSize="12.5"
-                                  Margin="0,0,0,8" />
-
+                <StackPanel>
+                    <!-- Header -->
+                    <Border Padding="18,14,14,12"
+                            BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="0,0,0,1"
+                            MouseLeftButtonDown="Header_MouseLeftButtonDown">
                         <DockPanel>
-                            <TextBox x:Name="RetentionDaysBox"
-                                     DockPanel.Dock="Right"
-                                     Width="60"
-                                     Height="24"
-                                     Padding="6,2"
-                                     FontSize="12"
-                                     HorizontalContentAlignment="Center"
-                                     VerticalContentAlignment="Center"
-                                     Background="{DynamicResource BgInput}"
-                                     Foreground="{DynamicResource TextPrimary}"
-                                     BorderBrush="{DynamicResource BorderOuter}"
-                                     BorderThickness="1"
-                                     Text="30" />
-                            <TextBlock Text="回收站（recovery/）文件自动保留天数"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextBody}"
+                            <Button DockPanel.Dock="Right"
+                                    Style="{StaticResource GhostIconDangerButton}"
+                                    ToolTip="取消 (Esc)"
+                                    Click="CancelButton_Click">
+                                <Path Data="{DynamicResource IconClose}"
+                                      Stretch="Uniform"
+                                      Width="11" Height="11"
+                                      Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                      StrokeThickness="1.8"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round" />
+                            </Button>
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="{DynamicResource IconSettings}"
+                                      Stretch="Uniform"
+                                      Width="15" Height="15"
+                                      Margin="0,0,8,0"
+                                      Stroke="{DynamicResource BrandPrimary}"
+                                      StrokeThickness="1.75"
+                                      StrokeStartLineCap="Round"
+                                      StrokeEndLineCap="Round"
+                                      VerticalAlignment="Center" />
+                                <TextBlock Text="设置" FontSize="15" FontWeight="Bold" Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                            </StackPanel>
+                        </DockPanel>
+                    </Border>
+
+                    <!-- Body -->
+                    <StackPanel Margin="18,14,18,14">
+                        <!-- Workspace Location Section -->
+                        <TextBlock Text="本地工作区目录" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,6" />
+                        <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="14" Padding="12,10" Margin="0,0,0,14">
+                            <DockPanel>
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <Button Content="打开"
+                                            Style="{StaticResource SecondaryButton}"
+                                            Height="30"
+                                            Padding="10,0"
+                                            FontSize="11.5"
+                                            Margin="0,0,6,0"
+                                            Click="OpenWorkspaceButton_Click" />
+                                    <Button Content="切换目录..."
+                                            Style="{StaticResource AccentTintedButton}"
+                                            Height="30"
+                                            Padding="10,0"
+                                            Click="SwitchWorkspaceButton_Click" />
+                                </StackPanel>
+                                <TextBlock x:Name="WorkspacePathLabel"
+                                           FontSize="11.5"
+                                           FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                                           Foreground="{DynamicResource TextBody}"
+                                           VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" />
+                            </DockPanel>
+                        </Border>
+
+                        <!-- Theme Section (iOS Segmented Control) -->
+                        <TextBlock Text="外观主题" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,6" />
+                        <Border Background="{DynamicResource BgSubtle}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="3"
+                                Margin="0,0,0,14">
+                            <UniformGrid x:Name="ThemeButtonsPanel" Rows="1" />
+                        </Border>
+
+                        <!-- Behavior Section (Apple Inset Grouped + iOS Green Toggle Switches) -->
+                        <TextBlock Text="启动与交互" FontSize="11.5" FontWeight="SemiBold" Foreground="{DynamicResource TextMuted}" Margin="4,0,0,6" />
+                        <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="14" Padding="14,10" Margin="0,0,0,14">
+                            <StackPanel>
+                                <CheckBox x:Name="AutoStartCheck"
+                                          Style="{StaticResource IosToggleSwitch}"
+                                          Content="开机自动启动（后台静默停靠边缘）"
+                                          FontSize="12.5" />
+
+                                <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,8,0,8" />
+
+                                <CheckBox x:Name="HoverPreviewCheck"
+                                          Style="{StaticResource IosToggleSwitch}"
+                                          Content="鼠标停靠边缘细条时自动展开收纳条"
+                                          FontSize="12.5"
+                                          Checked="HoverPreviewCheck_Changed"
+                                          Unchecked="HoverPreviewCheck_Changed" />
+
+                                <DockPanel x:Name="HoverDelayRow" Margin="0,8,0,0">
+                                    <TextBlock x:Name="HoverDelayValueText"
+                                               DockPanel.Dock="Right"
+                                               Text="300 ms"
+                                               Width="54"
+                                               TextAlignment="Right"
+                                               FontSize="11.5"
+                                               FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center" />
+                                    <TextBlock Text="悬停触发延迟"
+                                               FontSize="11.5"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               VerticalAlignment="Center"
+                                               Margin="0,0,10,0" />
+                                    <Slider x:Name="HoverDelaySlider"
+                                            Minimum="150"
+                                            Maximum="800"
+                                            TickFrequency="50"
+                                            IsSnapToTickEnabled="True"
+                                            Value="300"
+                                            VerticalAlignment="Center"
+                                            ValueChanged="HoverDelaySlider_ValueChanged" />
+                                </DockPanel>
+
+                                <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,9,0,8" />
+
+                                <CheckBox x:Name="NotifyWaitingReviewCheck"
+                                          Style="{StaticResource IosToggleSwitch}"
+                                          Content="外部更新为「待人工审核」时弹出轻通知"
+                                          FontSize="12.5" />
+
+                                <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,8,0,8" />
+
+                                <DockPanel>
+                                    <TextBox x:Name="RetentionDaysBox"
+                                             DockPanel.Dock="Right"
+                                             Style="{StaticResource IosTextBox}"
+                                             Width="66"
+                                             Height="30"
+                                             Padding="6,0"
+                                             FontSize="12"
+                                             FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                                             HorizontalContentAlignment="Center"
+                                             Text="30" />
+                                    <TextBlock Text="回收站（recovery/）文件自动保留天数"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextBody}"
+                                               VerticalAlignment="Center" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Global Hotkeys Section -->
+                        <DockPanel Margin="4,0,2,6">
+                            <Button DockPanel.Dock="Right"
+                                    Content="恢复默认"
+                                    Style="{StaticResource GhostButton}"
+                                    Foreground="{DynamicResource AccentText}"
+                                    Padding="6,1"
+                                    FontSize="11.5"
+                                    Click="ResetHotkeys_Click" />
+                            <TextBlock Text="全局快捷键（点击输入框后直接按下组合键）"
+                                       FontSize="11.5"
+                                       FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextMuted}"
                                        VerticalAlignment="Center" />
                         </DockPanel>
+
+                        <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="14" Padding="14,10" Margin="0,0,0,10">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="174" />
+                                </Grid.ColumnDefinitions>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition Height="Auto" />
+                                </Grid.RowDefinitions>
+
+                                <TextBlock Grid.Row="0" Grid.Column="0" Text="显示 / 隐藏边缘收纳条" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                <TextBox x:Name="HkToggleDockBox" Grid.Row="0" Grid.Column="1" Style="{StaticResource IosTextBox}" Height="32" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+
+                                <TextBlock Grid.Row="1" Grid.Column="0" Text="新建快速草稿" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                <TextBox x:Name="HkQuickDraftBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource IosTextBox}" Height="32" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+
+                                <TextBlock Grid.Row="2" Grid.Column="0" Text="打开总览面板" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
+                                <TextBox x:Name="HkOverviewBox" Grid.Row="2" Grid.Column="1" Style="{StaticResource IosTextBox}" Height="32" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+
+                                <TextBlock Grid.Row="3" Grid.Column="0" Text="内置连续截图" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" />
+                                <TextBox x:Name="HkCaptureBox" Grid.Row="3" Grid.Column="1" Style="{StaticResource IosTextBox}" Height="32" IsReadOnly="True" HorizontalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
+                            </Grid>
+                        </Border>
+
+                        <!-- Conflict / Duplicate Warning Banner (Semantic Danger Tokens) -->
+                        <Border x:Name="HotkeyConflictBanner"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource DangerBg}"
+                                BorderBrush="{DynamicResource DangerBorder}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="11,8">
+                            <TextBlock x:Name="HotkeyConflictText"
+                                       Foreground="{DynamicResource DangerText}"
+                                       FontSize="11.5"
+                                       TextWrapping="Wrap" />
+                        </Border>
                     </StackPanel>
-                </Border>
 
-                <!-- Global Hotkeys Section -->
-                <DockPanel Margin="0,0,0,6">
-                    <Button DockPanel.Dock="Right"
-                            Content="恢复默认"
-                            Click="ResetHotkeys_Click"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="{DynamicResource AccentText}"
-                            FontSize="11.5"
-                            Cursor="Hand" />
-                    <TextBlock Text="全局快捷键（点击输入框后直接按下组合键）"
-                               FontSize="11.5"
-                               FontWeight="SemiBold"
-                               Foreground="{DynamicResource TextMuted}"
-                               VerticalAlignment="Center" />
-                </DockPanel>
-
-                <Border Background="{DynamicResource BgSubtle}" BorderBrush="{DynamicResource BorderDefault}" BorderThickness="1" CornerRadius="9" Padding="12,10" Margin="0,0,0,10">
-                    <Grid>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*" />
-                            <ColumnDefinition Width="170" />
-                        </Grid.ColumnDefinitions>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                            <RowDefinition Height="Auto" />
-                        </Grid.RowDefinitions>
-
-                        <TextBlock Grid.Row="0" Grid.Column="0" Text="显示 / 隐藏边缘收纳条" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
-                        <TextBox x:Name="HkToggleDockBox" Grid.Row="0" Grid.Column="1" Height="27" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
-
-                        <TextBlock Grid.Row="1" Grid.Column="0" Text="新建快速草稿" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
-                        <TextBox x:Name="HkQuickDraftBox" Grid.Row="1" Grid.Column="1" Height="27" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
-
-                        <TextBlock Grid.Row="2" Grid.Column="0" Text="打开总览面板" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" Margin="0,0,0,8" />
-                        <TextBox x:Name="HkOverviewBox" Grid.Row="2" Grid.Column="1" Height="27" Margin="0,0,0,8" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
-
-                        <TextBlock Grid.Row="3" Grid.Column="0" Text="内置连续截图" FontSize="12" Foreground="{DynamicResource TextBody}" VerticalAlignment="Center" />
-                        <TextBox x:Name="HkCaptureBox" Grid.Row="3" Grid.Column="1" Height="27" IsReadOnly="True" HorizontalContentAlignment="Center" VerticalContentAlignment="Center" FontFamily="Cascadia Code, Consolas" FontSize="12" Background="{DynamicResource BgInput}" Foreground="{DynamicResource TextPrimary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Cursor="Hand" PreviewKeyDown="HotkeyBox_PreviewKeyDown" />
-                    </Grid>
-                </Border>
-
-                <!-- Conflict Warning Banner -->
-                <Border x:Name="HotkeyConflictBanner"
-                        Visibility="Collapsed"
-                        Background="#FEF2F2"
-                        BorderBrush="#FECACA"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="10,7"
-                        Margin="0,0,0,10">
-                    <TextBlock x:Name="HotkeyConflictText"
-                               Foreground="#B91C1C"
-                               FontSize="11.5"
-                               TextWrapping="Wrap" />
-                </Border>
-
-                <!-- Footer Buttons -->
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="取消" Click="CancelButton_Click" Background="{DynamicResource BgWindow}" Foreground="{DynamicResource TextSecondary}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" Padding="14,5" FontSize="12" Margin="0,0,8,0" Cursor="Hand" />
-                    <Button Content="保存并应用" Click="SaveButton_Click" Background="#2563EB" Foreground="White" BorderThickness="0" Padding="16,5" FontSize="12" FontWeight="SemiBold" Cursor="Hand" />
+                    <!-- Footer Buttons -->
+                    <Border Background="{DynamicResource BgFooter}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="0,0,18,18"
+                            Padding="18,11">
+                        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                            <Button Content="取消" Style="{StaticResource SecondaryButton}" Height="32" Padding="14,0" Margin="0,0,8,0" Click="CancelButton_Click" />
+                            <Button Content="保存并应用" Style="{StaticResource PrimaryButton}" Height="32" Padding="18,0" Click="SaveButton_Click" />
+                        </StackPanel>
+                    </Border>
                 </StackPanel>
-            </StackPanel>
+            </Grid>
         </Border>
     </Border>
 </Window>

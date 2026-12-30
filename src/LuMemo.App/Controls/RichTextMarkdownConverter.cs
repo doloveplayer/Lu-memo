@@ -18,7 +18,7 @@ namespace LuMemo.App.Controls;
 public static partial class RichTextMarkdownConverter
 {
     public const double DefaultFontSize = 13.5;
-    public const string DefaultColorHex = "#1E293B";
+    public const string DefaultColorHex = "#2C2C2E";
 
     // Plain string Tag encoding ("img|<label>|<target>" or "link|<label>|<target>")
     // MUST remain a plain System.String so WPF RichTextBox's XamlWriter undo serializer never throws!
@@ -129,25 +129,27 @@ public static partial class RichTextMarkdownConverter
 
     public static Border CreateLinkChipBorder(string label, string target, bool isImageLink, Action<string> onOpenTarget)
     {
+        var tb = new TextBlock
+        {
+            Text = isImageLink ? label : $"↗ {label}",
+            FontSize = 11.5,
+            FontWeight = FontWeights.SemiBold
+        };
+        tb.SetResourceReference(TextBlock.ForegroundProperty, "AccentText");
+
         var border = new Border
         {
-            Background = BrushFromHex(isImageLink ? "#EFF6FF" : "#F1F5F9"),
-            BorderBrush = BrushFromHex(isImageLink ? "#BFDBFE" : "#CBD5E1"),
             BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(5),
+            CornerRadius = new CornerRadius(6),
             Padding = new Thickness(6, 1, 6, 1),
             Margin = new Thickness(2, 0, 2, 0),
             Cursor = Cursors.Hand,
             Tag = EncodeTag(label, target, isImageLink),
             ToolTip = isImageLink ? $"点击用系统照片查看器打开 ({label})" : $"点击打开：{target}",
-            Child = new TextBlock
-            {
-                Text = isImageLink ? label : $"🔗 {label}",
-                FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Foreground = BrushFromHex("#1D4ED8")
-            }
+            Child = tb
         };
+        border.SetResourceReference(Border.BackgroundProperty, isImageLink ? "AccentBg" : "BgSubtle");
+        border.SetResourceReference(Border.BorderBrushProperty, isImageLink ? "AccentBorder" : "BorderOuter");
 
         string capturedTarget = target;
         border.PreviewMouseLeftButtonDown += (_, e) =>
@@ -158,6 +160,45 @@ public static partial class RichTextMarkdownConverter
 
         return border;
     }
+
+    /// <summary>
+    /// Refreshes heading foregrounds in an already-loaded FlowDocument when switching Light/Dark theme
+    /// while preserving user-specified custom span colors and unsaved edits.
+    /// </summary>
+    public static void RefreshDocumentThemeBrushes(FlowDocument doc)
+    {
+        doc.Foreground = ThemeManager.GetBrush("TextBody", DefaultColorHex);
+        var primaryBrush = ThemeManager.GetBrush("TextPrimary", "#1D1D1F");
+        foreach (var block in doc.Blocks)
+        {
+            if (block is Paragraph para)
+            {
+                foreach (var inline in para.Inlines)
+                {
+                    if (inline is Run run && run.FontWeight >= FontWeights.Bold && run.FontSize >= 14.4
+                        && run.Foreground is SolidColorBrush scb)
+                    {
+                        string hex = $"#{scb.Color.R:X2}{scb.Color.G:X2}{scb.Color.B:X2}";
+                        if (IsDefaultThemeTextHex(hex))
+                            run.Foreground = primaryBrush;
+                    }
+                }
+            }
+        }
+    }
+
+    private static bool IsDefaultThemeTextHex(string hex) =>
+        hex.Equals(DefaultColorHex, StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#000000", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#0F172A", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#1E293B", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#1D1D1F", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#1C1C1E", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#2C2C2E", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#E2E8F0", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#E5E5EA", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#F1F5F9", StringComparison.OrdinalIgnoreCase)
+        || hex.Equals("#F5F5F7", StringComparison.OrdinalIgnoreCase);
 
     public static InlineUIContainer CreateCompactLinkChip(string label, string target, bool isImageLink, Action<string> onOpenTarget) =>
         new(CreateLinkChipBorder(label, target, isImageLink, onOpenTarget))
@@ -408,11 +449,7 @@ public static partial class RichTextMarkdownConverter
         {
             var c = brush.Color;
             string hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
-            if (!hex.Equals(DefaultColorHex, StringComparison.OrdinalIgnoreCase) &&
-                !hex.Equals("#000000", StringComparison.OrdinalIgnoreCase) &&
-                !hex.Equals("#0F172A", StringComparison.OrdinalIgnoreCase) &&
-                !hex.Equals("#E2E8F0", StringComparison.OrdinalIgnoreCase) &&
-                !hex.Equals("#F1F5F9", StringComparison.OrdinalIgnoreCase))
+            if (!IsDefaultThemeTextHex(hex))
             {
                 colorHex = hex;
             }

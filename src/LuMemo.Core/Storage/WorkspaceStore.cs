@@ -664,6 +664,8 @@ public sealed class WorkspaceStore : IDisposable
         }
 
         parsed.FilePath = dest;
+        // If legacy assets live in root assets/, copy them into the restored note's group assets/ folder before normalizing links
+        CopyMissingRootAssetsToGroupFolder(parsed.Body, targetDir);
         parsed.Body = UpgradeLegacyAssetLinks(parsed.Body);
         parsed.UpdatedAt = DateTimeOffset.Now;
         var serialized = FrontMatterCodec.Serialize(parsed);
@@ -955,9 +957,9 @@ public sealed class WorkspaceStore : IDisposable
 
         seq = filterMode switch
         {
-            "actionable" => seq.Where(n => n.Status == NoteStatus.InProgress),
-            "waiting" => seq.Where(n => n.Status is NoteStatus.WaitingAgent or NoteStatus.WaitingQuota or NoteStatus.Paused),
-            "review" => seq.Where(n => n.Status == NoteStatus.WaitingReview),
+            "actionable" => seq.Where(n => NoteStatusCodec.TryParseBuiltIn(n.StatusKey, out var st) && st == NoteStatus.InProgress),
+            "waiting" => seq.Where(n => NoteStatusCodec.TryParseBuiltIn(n.StatusKey, out var st) && st is NoteStatus.WaitingAgent or NoteStatus.WaitingQuota or NoteStatus.Paused),
+            "review" => seq.Where(n => NoteStatusCodec.TryParseBuiltIn(n.StatusKey, out var st) && st == NoteStatus.WaitingReview),
             "drafts" => seq.Where(n => n.IsDraft),
             _ => seq
         };
@@ -1106,7 +1108,7 @@ public sealed class WorkspaceStore : IDisposable
                 try
                 {
                     string raw = ReadAllTextShared(mdFile);
-                    if (!raw.Contains("../assets/", StringComparison.OrdinalIgnoreCase))
+                    if (!raw.Contains("assets/", StringComparison.OrdinalIgnoreCase))
                         continue;
 
                     string noteDir = Path.GetDirectoryName(Path.GetFullPath(mdFile))!;
@@ -1119,13 +1121,13 @@ public sealed class WorkspaceStore : IDisposable
                         candidates.Add(rel);
                     foreach (var link in AttachmentMarkdownHelper.ExtractLinks(raw))
                     {
-                        if (!link.IsWebUrl && link.Target.Contains("../assets/", StringComparison.OrdinalIgnoreCase))
+                        if (!link.IsWebUrl && link.Target.Contains("assets/", StringComparison.OrdinalIgnoreCase))
                             candidates.Add(link.Target);
                     }
 
                     foreach (var rel in candidates)
                     {
-                        if (!rel.Contains("../assets/", StringComparison.OrdinalIgnoreCase))
+                        if (!rel.Contains("assets/", StringComparison.OrdinalIgnoreCase))
                             continue;
                         string fileName = Path.GetFileName(rel.Replace('/', Path.DirectorySeparatorChar));
                         if (string.IsNullOrEmpty(fileName))
@@ -1139,10 +1141,13 @@ public sealed class WorkspaceStore : IDisposable
                             if (!File.Exists(groupDest))
                                 File.Copy(rootSrc, groupDest, overwrite: false);
                             migratedRootFiles.Add(rootSrc);
-                            updated = updated.Replace($"]({rel})", $"](./assets/{fileName})", StringComparison.Ordinal);
-                            changed = true;
+                            if (!string.Equals(rel, $"./assets/{fileName}", StringComparison.Ordinal))
+                            {
+                                updated = updated.Replace($"]({rel})", $"](./assets/{fileName})", StringComparison.Ordinal);
+                                changed = true;
+                            }
                         }
-                        else if (File.Exists(groupDest))
+                        else if (File.Exists(groupDest) && !string.Equals(rel, $"./assets/{fileName}", StringComparison.Ordinal))
                         {
                             updated = updated.Replace($"]({rel})", $"](./assets/{fileName})", StringComparison.Ordinal);
                             changed = true;
@@ -1449,9 +1454,46 @@ public sealed class WorkspaceStore : IDisposable
 
     public static string UpgradeLegacyAssetLinks(string content)
     {
-        if (string.IsNullOrEmpty(content) || !content.Contains("](../assets/", StringComparison.Ordinal))
+        if (string.IsNullOrEmpty(content))
             return content;
-        return content.Replace("](../assets/", "](../../assets/", StringComparison.Ordinal);
+
+        string result = content;
+        if (result.Contains("](../../assets/", StringComparison.Ordinal))
+            result = result.Replace("](../../assets/", "](./assets/", StringComparison.Ordinal);
+        if (result.Contains("](../assets/", StringComparison.Ordinal))
+            result = result.Replace("](../assets/", "](./assets/", StringComparison.Ordinal);
+        return result;
+    }
+
+    private void CopyMissingRootAssetsToGroupFolder(string markdownBody, string targetNoteDir)
+    {
+        if (string.IsNullOrEmpty(markdownBody) || !Directory.Exists(Paths.AssetsDirectory))
+            return;
+
+        var candidates = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var rel in AttachmentMarkdownHelper.ExtractImagePaths(markdownBody))
+            if (rel.Contains("assets/", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(Path.GetFileName(rel.Replace('/', Path.DirectorySeparatorChar)));
+        foreach (var link in AttachmentMarkdownHelper.ExtractLinks(markdownBody))
+            if (!link.IsWebUrl && link.Target.Contains("assets/", StringComparison.OrdinalIgnoreCase))
+                candidates.Add(Path.GetFileName(link.Target.Replace('/', Path.DirectorySeparatorChar)));
+
+        string targetAssetsDir = Path.Combine(targetNoteDir, "assets");
+        foreach (var fileName in candidates)
+        {
+            if (string.IsNullOrEmpty(fileName)) continue;
+            string rootSrc = Path.Combine(Paths.AssetsDirectory, fileName);
+            string dest = Path.Combine(targetAssetsDir, fileName);
+            if (File.Exists(rootSrc) && !File.Exists(dest))
+            {
+                try
+                {
+                    Directory.CreateDirectory(targetAssetsDir);
+                    File.Copy(rootSrc, dest, overwrite: false);
+                }
+                catch { }
+            }
+        }
     }
 
     private void WriteAndTrack(NoteDocument doc, string content)

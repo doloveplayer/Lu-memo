@@ -27,6 +27,8 @@ public sealed class OverviewNoteCardVm
     public required SolidColorBrush StatusFg { get; init; }
     public required SolidColorBrush StatusBg { get; init; }
     public required SolidColorBrush StatusBorder { get; init; }
+    public required SolidColorBrush StatusDot { get; init; }
+    public required SolidColorBrush ProjectAccentBrush { get; init; }
     public required bool HasExternalUpdate { get; init; }
     public required bool IsOverdue { get; init; }
     public required string PreviewText { get; init; }
@@ -61,9 +63,18 @@ public partial class OverviewWindow : Window
     private static SolidColorBrush GetFrozenBrush(string hex) =>
         FrozenHexBrushes.GetOrAdd(hex, h =>
         {
-            var b = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(h));
-            b.Freeze();
-            return b;
+            try
+            {
+                var b = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(h));
+                b.Freeze();
+                return b;
+            }
+            catch
+            {
+                var fallback = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString("#8E8E93"));
+                fallback.Freeze();
+                return fallback;
+            }
         });
 
     private void OnThemeChanged(object? sender, EventArgs e) => MarkDirtyOrRefresh();
@@ -94,9 +105,6 @@ public partial class OverviewWindow : Window
         }
     }
 
-    /// <summary>
-    /// Lazy refresh: skips all UI work while OverviewWindow is hidden; refreshes immediately if visible.
-    /// </summary>
     public void MarkDirtyOrRefresh()
     {
         _needsRefresh = true;
@@ -125,18 +133,20 @@ public partial class OverviewWindow : Window
 
         EmptyStateText.Visibility = Visibility.Collapsed;
 
+        bool isDark = ThemeManager.IsDarkActive;
         var now = DateTimeOffset.Now;
-        var cardNormalBg = ThemeManager.GetBrush("BgWindow", "#FFFFFF");
-        var cardNormalBorder = ThemeManager.GetBrush("BorderDefault", "#E2E8F0");
-        var cardUnreadBg = ThemeManager.GetBrush("BgUnreadCard", "#FBFDFF");
-        var cardUnreadBorder = ThemeManager.GetBrush("BorderUnread", "#BFDBFE");
+        var cardNormalBg = ThemeManager.GetBrush("BgElevated", "#FFFFFF");
+        var cardNormalBorder = ThemeManager.GetBrush("BorderDefault", "#E5E5EA");
+        var cardUnreadBg = ThemeManager.GetBrush("BgUnreadCard", "#F5F9FF");
+        var cardUnreadBorder = ThemeManager.GetBrush("BorderUnread", "#99C8FF");
+        var draftAccent = GetFrozenBrush("#8E8E93");
 
-        var projectNames = _controller.Config.Projects.ToDictionary(p => p.Id, p => p.Name, StringComparer.OrdinalIgnoreCase);
+        var projectLookup = _controller.Config.Projects.ToDictionary(p => p.Id, p => p, StringComparer.OrdinalIgnoreCase);
 
         var items = new List<OverviewNoteCardVm>(matches.Count);
         foreach (var note in matches)
         {
-            var stInfo = NoteStatusCodec.Resolve(note.StatusKey, _controller.Config.CustomStatuses);
+            var stInfo = NoteStatusCodec.Resolve(note.StatusKey, _controller.Config.CustomStatuses, isDark);
             var parsed = StructuredBodyCodec.Parse(note.Body);
             var openTodo = parsed.Todos.FirstOrDefault(t => !t.IsCompleted && !string.IsNullOrWhiteSpace(t.Text));
             string preview = openTodo != null
@@ -145,26 +155,40 @@ public partial class OverviewWindow : Window
                     ? $"下一步：{note.NextAction}"
                     : FirstLineSnippet(parsed.ProseMarkdown));
 
-            string projName = note.IsDraft
-                ? "草稿"
-                : (projectNames.TryGetValue(note.Project!, out var pName) ? pName : note.Project!);
+            string projName = "草稿";
+            SolidColorBrush projBrush = draftAccent;
+            if (!note.IsDraft)
+            {
+                if (projectLookup.TryGetValue(note.Project!, out var pCfg))
+                {
+                    projName = pCfg.Name;
+                    projBrush = GetFrozenBrush(pCfg.Color);
+                }
+                else
+                {
+                    projName = note.Project!;
+                    projBrush = GetFrozenBrush(isDark ? "#0A84FF" : "#007AFF");
+                }
+            }
 
             string leftMeta = string.IsNullOrWhiteSpace(note.BlockedBy)
                 ? projName
                 : $"{projName} · 等待：{note.BlockedBy}";
 
             string rightMeta = note.RemindAt.HasValue
-                ? $"⏰ {note.RemindAt.Value:MM-dd HH:mm}"
+                ? $"提醒 {note.RemindAt.Value:MM-dd HH:mm}"
                 : $"更新于 {note.UpdatedAt:MM-dd HH:mm}";
 
             items.Add(new OverviewNoteCardVm
             {
                 NoteId = note.Id,
                 Title = note.Title,
-                StatusPillText = $"{stInfo.DisplayName} ▾",
+                StatusPillText = stInfo.DisplayName,
                 StatusFg = GetFrozenBrush(stInfo.ForegroundHex),
                 StatusBg = GetFrozenBrush(stInfo.BackgroundHex),
                 StatusBorder = GetFrozenBrush(stInfo.BorderHex),
+                StatusDot = GetFrozenBrush(stInfo.DotHex),
+                ProjectAccentBrush = projBrush,
                 HasExternalUpdate = note.HasExternalUpdate,
                 IsOverdue = note.RemindAt.HasValue && note.RemindAt.Value <= now,
                 PreviewText = preview,
@@ -176,6 +200,8 @@ public partial class OverviewWindow : Window
         }
 
         CardsListBox.ItemsSource = items;
+        if (items.Count > 0)
+            CardsListBox.SelectedIndex = 0;
     }
 
     private void BuildFilterButtonsOnce()
@@ -186,9 +212,9 @@ public partial class OverviewWindow : Window
         var defs = new (string Key, string Label)[]
         {
             ("all", "全部"),
-            ("actionable", "现在能推进"),
-            ("waiting", "等额度/外部"),
-            ("review", "待我审核"),
+            ("actionable", "可推进"),
+            ("waiting", "等待中"),
+            ("review", "待审核"),
             ("drafts", "草稿")
         };
 
@@ -197,13 +223,26 @@ public partial class OverviewWindow : Window
             var btn = new WpfButton
             {
                 Content = label,
+                Height = 28,
                 FontSize = 11.5,
-                FontWeight = FontWeights.SemiBold,
-                Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 0, 6, 4),
                 BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Focusable = false
             };
+
+            var template = new ControlTemplate(typeof(WpfButton));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            borderFactory.AppendChild(cp);
+            template.VisualTree = borderFactory;
+            btn.Template = template;
+
             string captured = key;
             btn.Click += (_, _) =>
             {
@@ -220,19 +259,23 @@ public partial class OverviewWindow : Window
         var all = _controller.Notes;
         int total = all.Count;
         int actionable = 0, waiting = 0, review = 0, drafts = 0;
+
+        // Issue #7 B4: use TryParseBuiltIn so custom statuses never pollute actionable/waiting/review counts
         foreach (var n in all)
         {
-            if (n.Status == NoteStatus.InProgress) actionable++;
-            else if (n.Status is NoteStatus.WaitingAgent or NoteStatus.WaitingQuota or NoteStatus.Paused) waiting++;
-            else if (n.Status == NoteStatus.WaitingReview) review++;
+            if (NoteStatusCodec.TryParseBuiltIn(n.StatusKey, out var st))
+            {
+                if (st == NoteStatus.InProgress) actionable++;
+                else if (st is NoteStatus.WaitingAgent or NoteStatus.WaitingQuota or NoteStatus.Paused) waiting++;
+                else if (st == NoteStatus.WaitingReview) review++;
+            }
             if (n.IsDraft) drafts++;
         }
 
-        var activeBg = ThemeManager.GetBrush("PillActiveBg", "#0F172A");
-        var activeFg = ThemeManager.GetBrush("PillActiveFg", "#FFFFFF");
-        var idleBg = ThemeManager.GetBrush("BgWindow", "#FFFFFF");
-        var idleFg = ThemeManager.GetBrush("TextSecondary", "#475569");
-        var idleBorder = ThemeManager.GetBrush("BorderDefault", "#E2E8F0");
+        var activeBg = ThemeManager.GetBrush("PillActiveBg", "#FFFFFF");
+        var activeFg = ThemeManager.GetBrush("PillActiveFg", "#1D1D1F");
+        var activeBorder = ThemeManager.GetBrush("PillActiveBorder", "#E5E5EA");
+        var idleFg = ThemeManager.GetBrush("TextSecondary", "#636366");
 
         foreach (var (key, label, btn) in _filterButtons)
         {
@@ -246,9 +289,10 @@ public partial class OverviewWindow : Window
             };
             bool active = _activeFilter == key;
             btn.Content = $"{label} ({count})";
-            btn.Background = active ? activeBg : idleBg;
+            btn.FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal;
+            btn.Background = active ? activeBg : Brushes.Transparent;
             btn.Foreground = active ? activeFg : idleFg;
-            btn.BorderBrush = active ? activeBg : idleBorder;
+            btn.BorderBrush = active ? activeBorder : Brushes.Transparent;
         }
     }
 
@@ -261,9 +305,6 @@ public partial class OverviewWindow : Window
         }
     }
 
-    /// <summary>
-    /// Lazily populates the right-click context menu only when the user actually right-clicks a card.
-    /// </summary>
     private void Card_ContextMenuOpening(object sender, ContextMenuEventArgs e)
     {
         if (sender is not FrameworkElement fe || fe.Tag is not string noteId)
@@ -283,7 +324,7 @@ public partial class OverviewWindow : Window
         openItem.Click += (_, _) => { Hide(); _controller.OpenNote(noteId); };
         menu.Items.Add(openItem);
 
-        var remindItem = new WpfMenuItem { Header = "⏰ 设置 / 修改提醒..." };
+        var remindItem = new WpfMenuItem { Header = "设置 / 修改提醒..." };
         remindItem.Click += (_, _) =>
         {
             var dlg = new ReminderPickerDialog(note.RemindAt, note.RemindRepeat, note.RemindNote) { Owner = this };
@@ -319,7 +360,7 @@ public partial class OverviewWindow : Window
         var menu = new WpfContextMenu();
         foreach (var st in NoteStatusCodec.All)
         {
-            var (_, _, _, dotHex) = st.ToBadgePalette();
+            var (_, _, _, dotHex) = st.ToBadgePalette(ThemeManager.IsDarkActive);
             var mi = BuildStatusMenuItem(st.ToDisplayName(), dotHex);
             string wire = st.ToWireValue();
             mi.Click += (_, _) => _controller.UpdateStatusKeyQuick(noteId, wire);
@@ -399,7 +440,31 @@ public partial class OverviewWindow : Window
         return first.Replace("**", "").Replace("~~", "").Trim().TrimStart('#', '-', '*', ' ');
     }
 
-    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e) => RefreshList();
+    private void SearchBox_GotFocus(object sender, RoutedEventArgs e)
+    {
+        SearchCapsule.BorderBrush = ThemeManager.GetBrush("BrandPrimary", "#007AFF");
+        SearchCapsule.BorderThickness = new Thickness(1.5);
+    }
+
+    private void SearchBox_LostFocus(object sender, RoutedEventArgs e)
+    {
+        SearchCapsule.BorderBrush = ThemeManager.GetBrush("BorderOuter", "#D1D1D6");
+        SearchCapsule.BorderThickness = new Thickness(1);
+    }
+
+    private void SearchBox_TextChanged(object sender, TextChangedEventArgs e)
+    {
+        bool empty = string.IsNullOrEmpty(SearchBox.Text);
+        SearchPlaceholder.Visibility = empty ? Visibility.Visible : Visibility.Collapsed;
+        ClearSearchButton.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        RefreshList();
+    }
+
+    private void ClearSearchButton_Click(object sender, RoutedEventArgs e)
+    {
+        SearchBox.Clear();
+        SearchBox.Focus();
+    }
 
     private void NewDraftButton_Click(object sender, RoutedEventArgs e)
     {
@@ -407,11 +472,11 @@ public partial class OverviewWindow : Window
         _controller.CreateAndOpenNote(projectId: null, withCheckpointSkeleton: false);
     }
 
-    private void NewCheckpointButton_Click(object sender, RoutedEventArgs e)
+    private void NewNoteButton_Click(object sender, RoutedEventArgs e)
     {
         Hide();
         var defaultProj = _controller.Config.Projects.FirstOrDefault(p => !p.Archived)?.Id;
-        _controller.CreateAndOpenNote(projectId: defaultProj, withCheckpointSkeleton: true);
+        _controller.CreateAndOpenNote(projectId: defaultProj, withCheckpointSkeleton: false);
     }
 
     private void TopBar_MouseLeftButtonDown(object sender, WpfMouseButtonEventArgs e)
@@ -425,12 +490,46 @@ public partial class OverviewWindow : Window
     private void OpenSettingsButton_Click(object sender, RoutedEventArgs e) => _controller.OpenSettingsWindow();
     private void OpenWorkspaceButton_Click(object sender, RoutedEventArgs e) => _controller.OpenWorkspaceInExplorer();
 
-    private void Window_KeyDown(object sender, WpfKeyEventArgs e)
+    // Spotlight Keyboard Navigation: Up/Down moves highlighted card, Enter opens it, Esc clears or hides
+    private void Window_PreviewKeyDown(object sender, WpfKeyEventArgs e)
     {
         if (e.Key == Key.Escape)
         {
             e.Handled = true;
-            Hide();
+            if (!string.IsNullOrEmpty(SearchBox.Text))
+                SearchBox.Clear();
+            else
+                Hide();
+            return;
+        }
+
+        int count = CardsListBox.Items.Count;
+        if (count == 0)
+            return;
+
+        if (e.Key == Key.Down)
+        {
+            e.Handled = true;
+            int next = CardsListBox.SelectedIndex < 0 ? 0 : Math.Min(count - 1, CardsListBox.SelectedIndex + 1);
+            CardsListBox.SelectedIndex = next;
+            CardsListBox.ScrollIntoView(CardsListBox.SelectedItem);
+        }
+        else if (e.Key == Key.Up)
+        {
+            e.Handled = true;
+            int prev = CardsListBox.SelectedIndex <= 0 ? 0 : CardsListBox.SelectedIndex - 1;
+            CardsListBox.SelectedIndex = prev;
+            CardsListBox.ScrollIntoView(CardsListBox.SelectedItem);
+        }
+        else if (e.Key == Key.Enter)
+        {
+            var selected = CardsListBox.SelectedItem as OverviewNoteCardVm ?? CardsListBox.Items[0] as OverviewNoteCardVm;
+            if (selected != null)
+            {
+                e.Handled = true;
+                Hide();
+                _controller.OpenNote(selected.NoteId);
+            }
         }
     }
 }

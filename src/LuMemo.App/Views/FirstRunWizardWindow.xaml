@@ -8,220 +8,280 @@
         Topmost="True"
         ShowInTaskbar="True"
         SizeToContent="Height"
-        Width="530"
+        Width="544"
         WindowStartupLocation="CenterScreen"
         ResizeMode="NoResize"
         KeyDown="Window_KeyDown">
-    <Border Margin="8" Background="{DynamicResource ShadowOuter}" CornerRadius="16" Padding="2,2,3,4">
-        <Border Background="{DynamicResource BgWindow}" BorderBrush="{DynamicResource BorderOuter}" BorderThickness="1" CornerRadius="14" Padding="22,20">
-            <StackPanel>
-                <!-- Header / Brand -->
-                <DockPanel Margin="0,0,0,16" MouseLeftButtonDown="Header_MouseLeftButtonDown">
-                    <Button DockPanel.Dock="Right"
-                            Content="×"
-                            Width="26" Height="26"
-                            VerticalAlignment="Top"
-                            Background="Transparent"
-                            BorderThickness="0"
-                            Foreground="{DynamicResource TextMuted}"
-                            FontSize="16"
-                            Cursor="Hand"
-                            ToolTip="退出"
-                            Click="CancelButton_Click" />
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <Border Width="42" Height="42" CornerRadius="11" Margin="0,0,13,0" ClipToBounds="True">
-                            <Image x:Name="BrandIconImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
-                        </Border>
-                        <StackPanel VerticalAlignment="Center">
-                            <TextBlock Text="欢迎使用 Lu-memo"
-                                       FontSize="17"
-                                       FontWeight="Bold"
-                                       Foreground="{DynamicResource TextPrimary}" />
-                            <TextBlock Text="首次启动 · 选择你的本地笔记与截图存储目录"
-                                       FontSize="12"
-                                       Foreground="{DynamicResource TextMuted}"
-                                       Margin="0,2,0,0" />
-                        </StackPanel>
-                    </StackPanel>
-                </DockPanel>
+    <Border Margin="8" Background="{DynamicResource ShadowOuter}" CornerRadius="20" Padding="2,2,3,4">
+        <Border Background="{DynamicResource BgWindow}"
+                BorderBrush="{DynamicResource BorderOuter}"
+                BorderThickness="1"
+                CornerRadius="18"
+                ClipToBounds="True">
+            <Grid>
+                <!-- Subtle 1px Top Inner Highlight -->
+                <Border BorderBrush="{DynamicResource BorderInnerHighlight}"
+                        BorderThickness="0,1,0,0"
+                        CornerRadius="17,17,0,0"
+                        IsHitTestVisible="False"
+                        Panel.ZIndex="10" />
 
-                <!-- Mode 1: Custom Local Directory (Recommended) -->
-                <Border x:Name="CustomModeCard"
-                        BorderThickness="1.5"
-                        CornerRadius="11"
-                        Padding="14,12"
-                        Margin="0,0,0,10"
-                        Cursor="Hand"
-                        MouseLeftButtonDown="CustomModeCard_MouseLeftButtonDown">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <RadioButton x:Name="CustomModeRadio"
-                                         GroupName="WorkspaceMode"
-                                         IsChecked="True"
-                                         VerticalAlignment="Center"
-                                         Margin="0,0,8,0"
-                                         Checked="ModeRadio_Checked" />
-                            <TextBlock Text="本机指定目录（推荐）"
-                                       FontSize="13.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimary}"
-                                       VerticalAlignment="Center" />
-                            <Border Background="{DynamicResource AccentBg}"
-                                    BorderBrush="{DynamicResource AccentBorder}"
-                                    BorderThickness="1"
-                                    CornerRadius="5"
-                                    Padding="6,1"
-                                    Margin="8,0,0,0"
-                                    VerticalAlignment="Center">
-                                <TextBlock Text="程序与数据分离"
-                                           FontSize="10"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource AccentText}" />
-                            </Border>
-                        </StackPanel>
+                <StackPanel>
+                    <!-- Header / Brand + Quick Light/Dark Preview Toggle -->
+                    <Border Padding="22,20,18,16"
+                            BorderBrush="{DynamicResource BorderSubtle}"
+                            BorderThickness="0,0,0,1"
+                            MouseLeftButtonDown="Header_MouseLeftButtonDown">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Top">
+                                <Button x:Name="ThemeToggleButton"
+                                        Style="{StaticResource GhostButton}"
+                                        Height="28"
+                                        Padding="8,0"
+                                        Margin="0,0,4,0"
+                                        ToolTip="切换浅色 / 深色外观预览"
+                                        Click="ThemeToggleButton_Click">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <Path x:Name="ThemeToggleIcon"
+                                              Data="{DynamicResource IconMoon}"
+                                              Stretch="Uniform"
+                                              Width="12" Height="12"
+                                              Margin="0,0,5,0"
+                                              Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                              StrokeThickness="1.7"
+                                              StrokeStartLineCap="Round"
+                                              StrokeEndLineCap="Round"
+                                              VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ThemeToggleLabel" Text="深色" FontSize="11.5" VerticalAlignment="Center" />
+                                    </StackPanel>
+                                </Button>
 
-                        <TextBlock Text="按分组与草稿隔离存放 Markdown 便笺与截图；日后替换新版 LuMemo.exe 绝不影响已有数据。"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource TextMuted}"
-                                   TextWrapping="Wrap"
-                                   Margin="24,4,0,8" />
+                                <Button Style="{StaticResource GhostIconDangerButton}"
+                                        ToolTip="退出"
+                                        Click="CancelButton_Click">
+                                    <Path Data="{DynamicResource IconClose}"
+                                          Stretch="Uniform"
+                                          Width="11" Height="11"
+                                          Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                          StrokeThickness="1.8"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round" />
+                                </Button>
+                            </StackPanel>
 
-                        <DockPanel x:Name="CustomPathRow" Margin="24,0,0,0">
-                            <Button DockPanel.Dock="Right"
-                                    Content="浏览..."
-                                    Padding="12,5"
-                                    Margin="8,0,0,0"
-                                    FontSize="12"
-                                    Background="{DynamicResource BgWindow}"
-                                    Foreground="{DynamicResource TextPrimary}"
-                                    BorderBrush="{DynamicResource BorderOuter}"
-                                    BorderThickness="1"
-                                    Cursor="Hand"
-                                    Click="BrowseFolderButton_Click">
-                                <Button.Resources>
-                                    <Style TargetType="Border">
-                                        <Setter Property="CornerRadius" Value="6" />
-                                    </Style>
-                                </Button.Resources>
-                            </Button>
-                            <TextBox x:Name="CustomPathBox"
-                                     Height="30"
-                                     Padding="8,4"
-                                     FontSize="12"
-                                     VerticalContentAlignment="Center"
-                                     Background="{DynamicResource BgInput}"
-                                     Foreground="{DynamicResource TextPrimary}"
-                                     BorderBrush="{DynamicResource BorderOuter}"
-                                     BorderThickness="1" />
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <!-- 44x44 Elevated Icon Container -->
+                                <Border Width="44" Height="44"
+                                        CornerRadius="12"
+                                        Margin="0,0,14,0"
+                                        Background="{DynamicResource BgSubtle}"
+                                        BorderBrush="{DynamicResource BorderDefault}"
+                                        BorderThickness="1"
+                                        Padding="1"
+                                        ClipToBounds="True">
+                                    <Border CornerRadius="11" ClipToBounds="True">
+                                        <Image x:Name="BrandIconImage" Stretch="UniformToFill" RenderOptions.BitmapScalingMode="HighQuality" />
+                                    </Border>
+                                </Border>
+                                <StackPanel VerticalAlignment="Center">
+                                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                        <TextBlock Text="欢迎使用 Lu-memo"
+                                                   FontSize="17"
+                                                   FontWeight="Bold"
+                                                   Foreground="{DynamicResource TextPrimary}"
+                                                   VerticalAlignment="Center" />
+                                        <Border Background="{DynamicResource AccentBg}"
+                                                BorderBrush="{DynamicResource AccentBorder}"
+                                                BorderThickness="1"
+                                                CornerRadius="8"
+                                                Padding="7,1"
+                                                Margin="8,0,0,0"
+                                                VerticalAlignment="Center">
+                                            <TextBlock Text="v0.3.1"
+                                                       FontSize="10"
+                                                       FontWeight="SemiBold"
+                                                       FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                                                       Foreground="{DynamicResource AccentText}" />
+                                        </Border>
+                                    </StackPanel>
+                                    <TextBlock Text="纯本地 Markdown 轻便笺 · 请选择你的笔记与截图存储方式"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource TextMuted}"
+                                               Margin="0,3,0,0" />
+                                </StackPanel>
+                            </StackPanel>
                         </DockPanel>
-                    </StackPanel>
-                </Border>
+                    </Border>
 
-                <!-- Mode 2: Portable WorkNotes next to exe -->
-                <Border x:Name="PortableModeCard"
-                        BorderThickness="1.5"
-                        CornerRadius="11"
-                        Padding="14,12"
-                        Margin="0,0,0,14"
-                        Cursor="Hand"
-                        MouseLeftButtonDown="PortableModeCard_MouseLeftButtonDown">
-                    <StackPanel>
-                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                            <RadioButton x:Name="PortableModeRadio"
-                                         GroupName="WorkspaceMode"
-                                         VerticalAlignment="Center"
-                                         Margin="0,0,8,0"
-                                         Checked="ModeRadio_Checked" />
-                            <TextBlock Text="绿色便携模式（随身携带）"
-                                       FontSize="13.5"
-                                       FontWeight="SemiBold"
-                                       Foreground="{DynamicResource TextPrimary}"
-                                       VerticalAlignment="Center" />
-                        </StackPanel>
+                    <!-- Body: Apple Inset Grouped Mode Cards + iOS Toggle Options -->
+                    <StackPanel Margin="22,16,22,16">
+                        <!-- Mode 1: Custom Local Directory -->
+                        <Border x:Name="CustomModeCard"
+                                BorderThickness="1.5"
+                                CornerRadius="14"
+                                Padding="15,13"
+                                Margin="0,0,0,10"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="CustomModeCard_MouseLeftButtonDown">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right"
+                                            Background="{DynamicResource BgElevated}"
+                                            BorderBrush="{DynamicResource AccentBorder}"
+                                            BorderThickness="1"
+                                            CornerRadius="9"
+                                            Padding="7,1.5"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="程序与数据分离"
+                                                   FontSize="10"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource AccentText}" />
+                                    </Border>
+                                    <RadioButton x:Name="CustomModeRadio"
+                                                 Style="{StaticResource IosRadioButton}"
+                                                 GroupName="WorkspaceMode"
+                                                 IsChecked="True"
+                                                 Checked="ModeRadio_Checked">
+                                        <TextBlock Text="本机指定目录（推荐）"
+                                                   FontSize="13.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}" />
+                                    </RadioButton>
+                                </DockPanel>
 
-                        <TextBlock Text="在 LuMemo.exe 同级自动创建 WorkNotes 目录，整个文件夹拷入 U 盘或同步盘即可无缝使用。"
-                                   FontSize="11.5"
-                                   Foreground="{DynamicResource TextMuted}"
-                                   TextWrapping="Wrap"
-                                   Margin="24,4,0,5" />
+                                <TextBlock Text="按分组与草稿隔离存放 Markdown 便笺与截图；日后替换新版 LuMemo.exe 绝不影响已有数据。"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextMuted}"
+                                           TextWrapping="Wrap"
+                                           Margin="26,5,0,9" />
 
-                        <TextBlock x:Name="PortablePathPreview"
-                                   FontSize="11"
-                                   FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
-                                   Foreground="{DynamicResource TextSubtle}"
-                                   TextTrimming="CharacterEllipsis"
-                                   Margin="24,0,0,0" />
-                    </StackPanel>
-                </Border>
+                                <DockPanel x:Name="CustomPathRow" Margin="26,0,0,0">
+                                    <Button DockPanel.Dock="Right"
+                                            Content="浏览..."
+                                            Style="{StaticResource SecondaryButton}"
+                                            Height="32"
+                                            Padding="13,0"
+                                            Margin="8,0,0,0"
+                                            Click="BrowseFolderButton_Click" />
+                                    <TextBox x:Name="CustomPathBox"
+                                             Style="{StaticResource IosTextBox}"
+                                             Height="32"
+                                             FontSize="12"
+                                             FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI" />
+                                </DockPanel>
+                            </StackPanel>
+                        </Border>
 
-                <!-- Quick Startup Options -->
-                <StackPanel Margin="2,0,0,14">
-                    <CheckBox x:Name="CreateStartersCheck"
-                              Content="在草稿区创建 1 篇快速上手便笺（取消勾选则从完全空白开始）"
-                              IsChecked="True"
-                              Foreground="{DynamicResource TextBody}"
-                              FontSize="12"
-                              Margin="0,0,0,7" />
-                    <CheckBox x:Name="AutoStartCheck"
-                              Content="开机自动启动（后台静默停靠在屏幕边缘，可随时在设置中关闭）"
-                              IsChecked="False"
-                              Foreground="{DynamicResource TextBody}"
-                              FontSize="12" />
-                </StackPanel>
-
-                <!-- Error message if path is invalid/unwritable -->
-                <Border x:Name="ErrorBanner"
-                        Visibility="Collapsed"
-                        Background="#FEF2F2"
-                        BorderBrush="#FECACA"
-                        BorderThickness="1"
-                        CornerRadius="8"
-                        Padding="10,6"
-                        Margin="0,0,0,12">
-                    <TextBlock x:Name="ErrorText" Foreground="#B91C1C" FontSize="11.5" TextWrapping="Wrap" />
-                </Border>
-
-                <!-- Footer -->
-                <DockPanel>
-                    <TextBlock Text="之后随时可在「设置」中切换工作区目录"
-                               FontSize="11"
-                               Foreground="{DynamicResource TextSubtle}"
-                               VerticalAlignment="Center" />
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                        <Button Content="退出"
-                                Click="CancelButton_Click"
-                                Background="{DynamicResource BgWindow}"
-                                Foreground="{DynamicResource TextSecondary}"
-                                BorderBrush="{DynamicResource BorderOuter}"
+                        <!-- Mode 2: Portable WorkNotes next to exe -->
+                        <Border x:Name="PortableModeCard"
                                 BorderThickness="1"
-                                Padding="14,6"
-                                FontSize="12"
-                                Margin="0,0,8,0"
-                                Cursor="Hand">
-                            <Button.Resources>
-                                <Style TargetType="Border">
-                                    <Setter Property="CornerRadius" Value="7" />
-                                </Style>
-                            </Button.Resources>
-                        </Button>
-                        <Button Content="开始使用 →"
-                                Click="StartButton_Click"
-                                Background="#2563EB"
-                                Foreground="White"
-                                BorderThickness="0"
-                                Padding="18,6"
-                                FontSize="12.5"
-                                FontWeight="SemiBold"
-                                Cursor="Hand">
-                            <Button.Resources>
-                                <Style TargetType="Border">
-                                    <Setter Property="CornerRadius" Value="7" />
-                                </Style>
-                            </Button.Resources>
-                        </Button>
+                                CornerRadius="14"
+                                Padding="15,13"
+                                Margin="0,0,0,14"
+                                Cursor="Hand"
+                                MouseLeftButtonDown="PortableModeCard_MouseLeftButtonDown">
+                            <StackPanel>
+                                <DockPanel>
+                                    <Border DockPanel.Dock="Right"
+                                            Background="{DynamicResource BgSubtle}"
+                                            BorderBrush="{DynamicResource BorderDefault}"
+                                            BorderThickness="1"
+                                            CornerRadius="9"
+                                            Padding="7,1.5"
+                                            VerticalAlignment="Center">
+                                        <TextBlock Text="U盘 / 同步盘友好"
+                                                   FontSize="10"
+                                                   FontWeight="Medium"
+                                                   Foreground="{DynamicResource TextMuted}" />
+                                    </Border>
+                                    <RadioButton x:Name="PortableModeRadio"
+                                                 Style="{StaticResource IosRadioButton}"
+                                                 GroupName="WorkspaceMode"
+                                                 Checked="ModeRadio_Checked">
+                                        <TextBlock Text="绿色便携模式（随身携带）"
+                                                   FontSize="13.5"
+                                                   FontWeight="SemiBold"
+                                                   Foreground="{DynamicResource TextPrimary}" />
+                                    </RadioButton>
+                                </DockPanel>
+
+                                <TextBlock Text="在 LuMemo.exe 同级自动创建 WorkNotes 目录，整个文件夹拷走即可无缝使用。"
+                                           FontSize="11.5"
+                                           Foreground="{DynamicResource TextMuted}"
+                                           TextWrapping="Wrap"
+                                           Margin="26,5,0,5" />
+
+                                <TextBlock x:Name="PortablePathPreview"
+                                           FontSize="11"
+                                           FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
+                                           Foreground="{DynamicResource TextSubtle}"
+                                           TextTrimming="CharacterEllipsis"
+                                           Margin="26,0,0,0" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Quick Startup Options (Apple Inset Grouped + iOS Green Toggle Switches) -->
+                        <Border Background="{DynamicResource BgSubtle}"
+                                BorderBrush="{DynamicResource BorderDefault}"
+                                BorderThickness="1"
+                                CornerRadius="14"
+                                Padding="14,10">
+                            <StackPanel>
+                                <CheckBox x:Name="CreateStartersCheck"
+                                          Style="{StaticResource IosToggleSwitch}"
+                                          Content="在草稿区创建 1 篇快速上手便笺（关闭则完全空白）"
+                                          IsChecked="True"
+                                          FontSize="12" />
+                                <Border Height="1" Background="{DynamicResource BorderDefault}" Margin="0,8,0,8" />
+                                <CheckBox x:Name="AutoStartCheck"
+                                          Style="{StaticResource IosToggleSwitch}"
+                                          Content="开机自动启动并静默贴边收纳"
+                                          IsChecked="False"
+                                          FontSize="12" />
+                            </StackPanel>
+                        </Border>
+
+                        <!-- Error Banner (Semantic Danger Tokens) -->
+                        <Border x:Name="ErrorBanner"
+                                Visibility="Collapsed"
+                                Background="{DynamicResource DangerBg}"
+                                BorderBrush="{DynamicResource DangerBorder}"
+                                BorderThickness="1"
+                                CornerRadius="10"
+                                Padding="11,8"
+                                Margin="0,12,0,0">
+                            <TextBlock x:Name="ErrorText" Foreground="{DynamicResource DangerText}" FontSize="11.5" TextWrapping="Wrap" />
+                        </Border>
                     </StackPanel>
-                </DockPanel>
-            </StackPanel>
+
+                    <!-- Footer -->
+                    <Border Background="{DynamicResource BgFooter}"
+                            BorderBrush="{DynamicResource BorderDefault}"
+                            BorderThickness="0,1,0,0"
+                            CornerRadius="0,0,18,18"
+                            Padding="22,12">
+                        <DockPanel>
+                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                <Button Content="退出"
+                                        Style="{StaticResource SecondaryButton}"
+                                        Height="32"
+                                        Padding="14,0"
+                                        Margin="0,0,8,0"
+                                        Click="CancelButton_Click" />
+                                <Button Content="开始使用 →"
+                                        Style="{StaticResource PrimaryButton}"
+                                        Height="32"
+                                        Padding="18,0"
+                                        Click="StartButton_Click" />
+                            </StackPanel>
+                            <TextBlock Text="之后随时可在「设置」中切换工作区目录与外观"
+                                       FontSize="11"
+                                       Foreground="{DynamicResource TextSubtle}"
+                                       VerticalAlignment="Center" />
+                        </DockPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
         </Border>
     </Border>
 </Window>

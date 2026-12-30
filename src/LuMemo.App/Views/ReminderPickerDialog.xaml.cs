@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using LuMemo.App.Services;
 using LuMemo.Core.Reminders;
 
@@ -29,12 +30,21 @@ public partial class ReminderPickerDialog : Window
 
         BuildRepeatButtons();
         UpdatePreview();
+
+        ThemeManager.ThemeChanged += OnThemeChanged;
+        Closed += (_, _) => ThemeManager.ThemeChanged -= OnThemeChanged;
     }
 
     public DateTimeOffset? ResultRemindAt { get; private set; }
     public string? ResultRepeatWire { get; private set; }
     public string? ResultRemindNote { get; private set; }
     public bool Cleared { get; private set; }
+
+    private void OnThemeChanged(object? sender, EventArgs e)
+    {
+        BuildRepeatButtons();
+        UpdatePreview();
+    }
 
     private void RemindNoteBox_TextChanged(object sender, TextChangedEventArgs e)
     {
@@ -44,22 +54,41 @@ public partial class ReminderPickerDialog : Window
     private void BuildRepeatButtons()
     {
         RepeatPanel.Children.Clear();
+        var activeBg = ThemeManager.GetBrush("PillActiveBg", "#FFFFFF");
+        var activeFg = ThemeManager.GetBrush("PillActiveFg", "#1D1D1F");
+        var activeBorder = ThemeManager.GetBrush("PillActiveBorder", "#E5E5EA");
+        var idleFg = ThemeManager.GetBrush("TextSecondary", "#636366");
+
         foreach (var r in ReminderRepeatCodec.All)
         {
             bool active = r == _selectedRepeat;
             var btn = new Button
             {
                 Content = r.ToDisplayName(),
-                Padding = new Thickness(10, 4, 10, 4),
-                Margin = new Thickness(0, 0, 6, 4),
+                Height = 27,
                 FontSize = 11.5,
                 FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal,
-                Background = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BgSubtle", "#FAFBFD"),
-                Foreground = active ? ThemeManager.GetBrush("PillActiveFg", "#FFFFFF") : ThemeManager.GetBrush("TextSecondary", "#475569"),
-                BorderBrush = active ? ThemeManager.GetBrush("PillActiveBg", "#0F172A") : ThemeManager.GetBrush("BorderDefault", "#E2E8F0"),
+                Background = active ? activeBg : Brushes.Transparent,
+                Foreground = active ? activeFg : idleFg,
+                BorderBrush = active ? activeBorder : Brushes.Transparent,
                 BorderThickness = new Thickness(1),
-                Cursor = Cursors.Hand
+                Cursor = Cursors.Hand,
+                Focusable = false
             };
+
+            var template = new ControlTemplate(typeof(Button));
+            var borderFactory = new FrameworkElementFactory(typeof(Border));
+            borderFactory.SetValue(Border.CornerRadiusProperty, new CornerRadius(7));
+            borderFactory.SetBinding(Border.BackgroundProperty, new System.Windows.Data.Binding("Background") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderBrushProperty, new System.Windows.Data.Binding("BorderBrush") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            borderFactory.SetBinding(Border.BorderThicknessProperty, new System.Windows.Data.Binding("BorderThickness") { RelativeSource = System.Windows.Data.RelativeSource.TemplatedParent });
+            var cp = new FrameworkElementFactory(typeof(ContentPresenter));
+            cp.SetValue(ContentPresenter.HorizontalAlignmentProperty, HorizontalAlignment.Center);
+            cp.SetValue(ContentPresenter.VerticalAlignmentProperty, VerticalAlignment.Center);
+            borderFactory.AppendChild(cp);
+            template.VisualTree = borderFactory;
+            btn.Template = template;
+
             var captured = r;
             btn.Click += (_, _) =>
             {
@@ -88,17 +117,38 @@ public partial class ReminderPickerDialog : Window
 
     private void UpdatePreview()
     {
-        if (TryBuildTargetDateTime(out var dt))
+        if (!TryBuildTargetDateTime(out var dt))
         {
-            string rep = _selectedRepeat == ReminderRepeat.None ? "单次提醒" : $"重复：{_selectedRepeat.ToDisplayName()}";
-            SummaryHintText.Foreground = ThemeManager.GetBrush("AccentText", "#1D4ED8");
-            SummaryHintText.Text = $"将在 {dt:yyyy-MM-dd HH:mm} 提醒（{rep}）";
+            SetBannerState(isDanger: true, "请输入有效日期与时间（24 小时制，如 09:30 或 18:00）。");
+            SaveButton.IsEnabled = false;
+            return;
         }
-        else
+
+        // Issue #7 B9: prevent silently saving a past timestamp that triggers an immediate overdue toast
+        if (dt <= DateTimeOffset.Now)
         {
-            SummaryHintText.Foreground = Controls.RichTextMarkdownConverter.BrushFromHex("#DC2626");
-            SummaryHintText.Text = "请输入有效日期与时间（如 09:30 或 18:00）";
+            SetBannerState(isDanger: true, $"所选时间（{dt:yyyy-MM-dd HH:mm}）早于当前时间，请调整为未来时间或使用快捷设定。");
+            SaveButton.IsEnabled = false;
+            return;
         }
+
+        string rep = _selectedRepeat == ReminderRepeat.None ? "单次提醒" : $"重复：{_selectedRepeat.ToDisplayName()}";
+        SetBannerState(isDanger: false, $"将在 {dt:yyyy-MM-dd HH:mm} 提醒（{rep}）");
+        SaveButton.IsEnabled = true;
+    }
+
+    private void SetBannerState(bool isDanger, string message)
+    {
+        SummaryBanner.Background = isDanger
+            ? ThemeManager.GetBrush("DangerBg", "#FFF1F0")
+            : ThemeManager.GetBrush("AccentBg", "#E8F2FF");
+        SummaryBanner.BorderBrush = isDanger
+            ? ThemeManager.GetBrush("DangerBorder", "#FFC9C9")
+            : ThemeManager.GetBrush("AccentBorder", "#B3D7FF");
+        SummaryHintText.Foreground = isDanger
+            ? ThemeManager.GetBrush("DangerText", "#D70015")
+            : ThemeManager.GetBrush("AccentText", "#0066D6");
+        SummaryHintText.Text = message;
     }
 
     private void ApplyPreset(DateTime targetLocal)
@@ -114,8 +164,11 @@ public partial class ReminderPickerDialog : Window
 
     private void SaveButton_Click(object sender, RoutedEventArgs e)
     {
-        if (!TryBuildTargetDateTime(out var dt))
+        if (!TryBuildTargetDateTime(out var dt) || dt <= DateTimeOffset.Now)
+        {
+            UpdatePreview();
             return;
+        }
 
         ResultRemindAt = dt;
         ResultRepeatWire = _selectedRepeat.ToWireValue();
