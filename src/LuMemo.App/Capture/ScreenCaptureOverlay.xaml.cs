@@ -6,11 +6,12 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using LuMemo.App.Win32;
+using LuMemo.Core.Imaging;
 
 namespace LuMemo.App.Capture;
 
 /// <summary>
-/// High-FPS opaque Win32 BitBlt + 4-rectangle dim mask screenshot overlay with Phase 2.5
+/// Opaque Win32 BitBlt overlay with a precomposited backdrop, frame-coalesced selection and
 /// lightweight built-in annotations (Rectangle, Arrow, real pixel-block Mosaic, Chinese-IME Text),
 /// 8-handle selection refinement, Undo (Ctrl+Z), Copy (Ctrl+C), and Continuous / Rapid-Capture modes.
 /// </summary>
@@ -93,6 +94,8 @@ public partial class ScreenCaptureOverlay : Window
     private Rect _selectionBeforeDrag = Rect.Empty;
     private string _activeResizeTag = "";
     private Point _dragStartDip;
+    private Point? _pendingDragDip;
+    private (int Width, int Height) _lastDimensions = (-1, -1);
     private int _capturedCount;
 
     // Reusable live-preview elements (zero per-frame allocations while dragging!)
@@ -144,7 +147,6 @@ public partial class ScreenCaptureOverlay : Window
                 BitmapSizeOptions.FromEmptyOptions());
             source.Freeze();
             _desktopSnapshot = source;
-            FrozenScreenImage.Source = source;
         }
         finally
         {
@@ -154,10 +156,42 @@ public partial class ScreenCaptureOverlay : Window
             NativeMethods.ReleaseDC(IntPtr.Zero, screenDc);
         }
 
+        FrozenScreenImage.Source = CreateDimmedSnapshot(_desktopSnapshot);
+        SelectionImage.Source = _desktopSnapshot;
         Left = SystemParameters.VirtualScreenLeft;
         Top = SystemParameters.VirtualScreenTop;
         Width = SystemParameters.VirtualScreenWidth;
         Height = SystemParameters.VirtualScreenHeight;
+    }
+
+    private static BitmapSource CreateDimmedSnapshot(BitmapSource source)
+    {
+        // Blend #7A0F172A in strips to avoid another full-desktop byte[] and a WPF render pass.
+        if (source.Format != PixelFormats.Bgr32 && source.Format != PixelFormats.Bgra32)
+            source = new FormatConvertedBitmap(source, PixelFormats.Bgr32, null, 0);
+
+        int width = source.PixelWidth, height = source.PixelHeight;
+        int stride = checked(width * 4);
+        int rows = Math.Max(1, 65536 / stride);
+        var pixels = new byte[rows * stride];
+        var dimmed = new WriteableBitmap(width, height, 96, 96, PixelFormats.Pbgra32, null);
+        dimmed.Lock();
+        try
+        {
+            for (int y = 0; y < height; y += rows)
+            {
+                var strip = new Int32Rect(0, y, width, Math.Min(rows, height - y));
+                source.CopyPixels(strip, pixels, stride, 0);
+                CaptureBackdrop.DimOpaque(pixels.AsSpan(0, strip.Height * stride));
+                dimmed.WritePixels(strip, pixels, stride, 0);
+            }
+        }
+        finally
+        {
+            dimmed.Unlock();
+        }
+        dimmed.Freeze();
+        return dimmed;
     }
 
     private void OnOverlayLoaded(object sender, RoutedEventArgs e)
@@ -168,8 +202,6 @@ public partial class ScreenCaptureOverlay : Window
             _dpiScaleX = source.CompositionTarget.TransformToDevice.M11;
             _dpiScaleY = source.CompositionTarget.TransformToDevice.M22;
         }
-
-        UpdateFourRectDimMask(Rect.Empty);
 
         double primaryCenterDip = (SystemParameters.PrimaryScreenWidth / 2.0) - Left;
         TopHud.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
@@ -418,35 +450,81 @@ public partial class ScreenCaptureOverlay : Window
         switch (_mode)
         {
             case InteractionMode.Selecting:
-                UpdateSelectionVisual(MakeRect(_dragStartDip, ClampToCanvas(pt)), showHandles: false);
-                break;
-
             case InteractionMode.MovingSelection:
-            {
-                double dx = pt.X - _dragStartDip.X;
-                double dy = pt.Y - _dragStartDip.Y;
-                double maxX = Math.Max(0, GetCanvasWidth() - _selectionBeforeDrag.Width);
-                double maxY = Math.Max(0, GetCanvasHeight() - _selectionBeforeDrag.Height);
-                double nx = Math.Clamp(_selectionBeforeDrag.X + dx, 0, maxX);
-                double ny = Math.Clamp(_selectionBeforeDrag.Y + dy, 0, maxY);
-                UpdateSelectionVisual(new Rect(nx, ny, _selectionBeforeDrag.Width, _selectionBeforeDrag.Height), showHandles: true);
-                break;
-            }
-
             case InteractionMode.ResizingSelection:
-            {
-                var resized = ComputeResizedRect(_selectionBeforeDrag, _activeResizeTag, pt);
-                UpdateSelectionVisual(resized, showHandles: true);
+                // One callback for the next frame, even if hundreds of samples arrive first.
+                if (!_pendingDragDip.HasValue)
+                    CompositionTarget.Rendering += OnDragFrame;
+                _pendingDragDip = pt;
                 break;
-            }
-
             case InteractionMode.DrawingAnnotation:
                 UpdateAnnotationStrokePreview(ClampToRect(pt, _selectionDip));
                 break;
-
             case InteractionMode.None:
                 UpdateIdleHoverCursor(pt);
                 break;
+        }
+    }
+
+    private void OnDragFrame(object? sender, EventArgs e) => FlushPendingDrag();
+
+    private void CancelPendingDrag()
+    {
+        if (!_pendingDragDip.HasValue) return;
+        CompositionTarget.Rendering -= OnDragFrame;
+        _pendingDragDip = null;
+    }
+
+    private void FlushPendingDrag()
+    {
+        if (_pendingDragDip is not Point pt) return;
+        CancelPendingDrag();
+        var rect = GetDragRect(_mode, pt);
+        if (rect != _selectionDip)
+            UpdateSelectionVisual(rect);
+    }
+
+    private Rect GetDragRect(InteractionMode mode, Point pt)
+    {
+        Rect rect;
+        if (mode == InteractionMode.Selecting)
+            rect = MakeRect(_dragStartDip, ClampToCanvas(pt));
+        else if (mode == InteractionMode.ResizingSelection)
+            rect = ComputeResizedRect(_selectionBeforeDrag, _activeResizeTag, pt);
+        else
+        {
+            // Round the translation, not the two edges independently, to preserve the crop size.
+            var delta = pt - _dragStartDip;
+            rect = _selectionBeforeDrag;
+            double dx = Math.Round(delta.X * _dpiScaleX) / _dpiScaleX;
+            double dy = Math.Round(delta.Y * _dpiScaleY) / _dpiScaleY;
+            rect.X = Math.Clamp(rect.X + dx, 0, Math.Max(0, GetCanvasWidth() - rect.Width));
+            rect.Y = Math.Clamp(rect.Y + dy, 0, Math.Max(0, GetCanvasHeight() - rect.Height));
+            return rect;
+        }
+
+        // Round both edges in physical pixels so the viewport, badge and exported crop agree.
+        double x = Math.Round(rect.Left * _dpiScaleX);
+        double y = Math.Round(rect.Top * _dpiScaleY);
+        return new Rect(x / _dpiScaleX, y / _dpiScaleY,
+            (Math.Round(rect.Right * _dpiScaleX) - x) / _dpiScaleX,
+            (Math.Round(rect.Bottom * _dpiScaleY) - y) / _dpiScaleY);
+    }
+
+    private void RootGrid_LostMouseCapture(object sender, MouseEventArgs e)
+    {
+        if (e.OriginalSource != RootGrid || _mode == InteractionMode.None) return;
+        CancelPendingDrag();
+        var previousMode = _mode;
+        _mode = InteractionMode.None;
+        if (previousMode == InteractionMode.Selecting)
+            ClearSelectionAndAnnotations();
+        else if (previousMode == InteractionMode.DrawingAnnotation)
+            ClearLivePreviewShapes();
+        else
+        {
+            UpdateSelectionVisual(_selectionBeforeDrag);
+            PositionAndShowAnnotationToolbar();
         }
     }
 
@@ -456,6 +534,8 @@ public partial class ScreenCaptureOverlay : Window
             return;
 
         var pt = e.GetPosition(OverlayCanvas);
+        // Mouse-up can arrive before Rendering, or at a different position from the last move.
+        CancelPendingDrag();
         var finishedMode = _mode;
         _mode = InteractionMode.None;
         if (RootGrid.IsMouseCaptured)
@@ -465,7 +545,7 @@ public partial class ScreenCaptureOverlay : Window
         {
             case InteractionMode.Selecting:
             {
-                var rect = MakeRect(_dragStartDip, ClampToCanvas(pt));
+                var rect = GetDragRect(finishedMode, pt);
                 if (rect.Width < 8 || rect.Height < 8 || _desktopSnapshot == null)
                 {
                     ClearSelectionAndAnnotations();
@@ -481,7 +561,8 @@ public partial class ScreenCaptureOverlay : Window
                 }
                 else
                 {
-                    UpdateSelectionVisual(_selectionDip, showHandles: true);
+                    SetHandlesVisible(true);
+                    UpdateSelectionVisual(_selectionDip);
                     PositionAndShowAnnotationToolbar();
                     UpdateCanvasCursor();
                 }
@@ -490,6 +571,7 @@ public partial class ScreenCaptureOverlay : Window
 
             case InteractionMode.MovingSelection:
             case InteractionMode.ResizingSelection:
+                UpdateSelectionVisual(GetDragRect(finishedMode, pt));
                 PositionAndShowAnnotationToolbar();
                 break;
 
@@ -510,10 +592,9 @@ public partial class ScreenCaptureOverlay : Window
         _dragStartDip = ClampToCanvas(startDip);
         _hasSelection = false;
         AnnotationToolbar.Visibility = Visibility.Collapsed;
-        SetHandlesVisible(false);
         SelectionBorder.Visibility = Visibility.Visible;
         DimensionBadge.Visibility = Visibility.Visible;
-        UpdateSelectionVisual(new Rect(_dragStartDip, _dragStartDip), showHandles: false);
+        UpdateSelectionVisual(GetDragRect(_mode, startDip));
         RootGrid.CaptureMouse();
     }
 
@@ -882,6 +963,7 @@ public partial class ScreenCaptureOverlay : Window
         if (_isClosingAfterSave)
             return;
 
+        FlushPendingDrag();
         CommitInlineTextIfOpen();
         if (!_hasSelection || _desktopSnapshot == null || _selectionDip.Width < 8 || _selectionDip.Height < 8)
         {
@@ -949,6 +1031,7 @@ public partial class ScreenCaptureOverlay : Window
 
     private void CopyCurrentSelectionToClipboard()
     {
+        FlushPendingDrag();
         CommitInlineTextIfOpen();
         if (!_hasSelection || _desktopSnapshot == null || _selectionDip.Width < 8 || _selectionDip.Height < 8)
             return;
@@ -993,6 +1076,9 @@ public partial class ScreenCaptureOverlay : Window
 
     private void ClearSelectionAndAnnotations()
     {
+        CancelPendingDrag();
+        _mode = InteractionMode.None;
+        if (RootGrid.IsMouseCaptured) RootGrid.ReleaseMouseCapture();
         CancelInlineText();
         ClearLivePreviewShapes();
         _annotations.Clear();
@@ -1003,13 +1089,12 @@ public partial class ScreenCaptureOverlay : Window
         _hasSelection = false;
         _selectionDip = Rect.Empty;
         _activeTool = CaptureAnnotationTool.None;
-        _mode = InteractionMode.None;
 
         SelectionBorder.Visibility = Visibility.Collapsed;
         DimensionBadge.Visibility = Visibility.Collapsed;
         AnnotationToolbar.Visibility = Visibility.Collapsed;
         SetHandlesVisible(false);
-        UpdateFourRectDimMask(Rect.Empty);
+        SelectionViewport.Rect = Rect.Empty;
         UpdateToolButtonVisuals();
         UpdateUndoButtonState();
         UpdateCanvasCursor();
@@ -1033,7 +1118,6 @@ public partial class ScreenCaptureOverlay : Window
 
         if (_mode == InteractionMode.Selecting || _hasSelection)
         {
-            if (RootGrid.IsMouseCaptured) RootGrid.ReleaseMouseCapture();
             ClearSelectionAndAnnotations();
             return;
         }
@@ -1045,38 +1129,37 @@ public partial class ScreenCaptureOverlay : Window
 
     #region Selection Geometry, Handles & Toolbar Placement
 
-    private void UpdateSelectionVisual(Rect rect, bool showHandles)
+    private void UpdateSelectionVisual(Rect rect)
     {
         _selectionDip = rect;
-
+        SelectionViewport.Rect = rect;
         Canvas.SetLeft(SelectionBorder, rect.X);
         Canvas.SetTop(SelectionBorder, rect.Y);
         SelectionBorder.Width = rect.Width;
         SelectionBorder.Height = rect.Height;
 
-        // Reuse single RectangleGeometry instance instead of allocating per mouse-move frame
-        _selectionClipGeometry.Rect = rect;
-        if (!ReferenceEquals(MosaicCanvas.Clip, _selectionClipGeometry))
+        if (_annotations.Count > 0 || (_hasSelection && _mode == InteractionMode.None))
         {
-            MosaicCanvas.Clip = _selectionClipGeometry;
-            AnnotationCanvas.Clip = _selectionClipGeometry;
+            _selectionClipGeometry.Rect = rect;
+            MosaicCanvas.Clip ??= _selectionClipGeometry;
+            AnnotationCanvas.Clip ??= _selectionClipGeometry;
         }
 
         int pxW = (int)Math.Round(rect.Width * _dpiScaleX);
         int pxH = (int)Math.Round(rect.Height * _dpiScaleY);
-        DimensionText.Text = $"{pxW} × {pxH}";
-        Canvas.SetLeft(DimensionBadge, rect.X);
+        if (_lastDimensions != (pxW, pxH))
+        {
+            _lastDimensions = (pxW, pxH);
+            DimensionText.Text = $"{pxW} × {pxH}";
+        }
+        Canvas.SetLeft(DimensionBadge, Math.Min(rect.X, Math.Max(0, GetCanvasWidth() - DimensionBadge.Width)));
         Canvas.SetTop(DimensionBadge, Math.Max(4, rect.Y - 26));
 
-        UpdateFourRectDimMask(rect);
-
-        if (showHandles)
-            PositionAndShowHandles(rect);
-        else
-            SetHandlesVisible(false);
+        if (_hasSelection)
+            PositionHandles(rect);
     }
 
-    private void PositionAndShowHandles(Rect r)
+    private void PositionHandles(Rect r)
     {
         double cx = r.X + (r.Width / 2.0);
         double cy = r.Y + (r.Height / 2.0);
@@ -1093,7 +1176,6 @@ public partial class ScreenCaptureOverlay : Window
 
     private static void PlaceHandle(Rectangle h, double centerX, double centerY)
     {
-        h.Visibility = Visibility.Visible;
         Canvas.SetLeft(h, centerX - (h.Width / 2.0));
         Canvas.SetTop(h, centerY - (h.Height / 2.0));
     }
@@ -1123,19 +1205,21 @@ public partial class ScreenCaptureOverlay : Window
 
     private Rect ComputeResizedRect(Rect orig, string tag, Point cur)
     {
-        cur = ClampToCanvas(cur);
+        // Keep the original grab offset when the pointer lands in a handle's hit padding.
+        var delta = cur - _dragStartDip;
         double left = orig.Left;
         double top = orig.Top;
         double right = orig.Right;
         double bottom = orig.Bottom;
-        const double minSize = 16;
+        double minW = Math.Min(16, orig.Width);
+        double minH = Math.Min(16, orig.Height);
 
-        if (tag.Contains('W')) left = Math.Min(cur.X, right - minSize);
-        if (tag.Contains('E')) right = Math.Max(cur.X, left + minSize);
-        if (tag.Contains('N')) top = Math.Min(cur.Y, bottom - minSize);
-        if (tag.Contains('S')) bottom = Math.Max(cur.Y, top + minSize);
+        if (tag.Contains('W')) left = Math.Max(0, Math.Min(left + delta.X, right - minW));
+        if (tag.Contains('E')) right = Math.Min(GetCanvasWidth(), Math.Max(right + delta.X, left + minW));
+        if (tag.Contains('N')) top = Math.Max(0, Math.Min(top + delta.Y, bottom - minH));
+        if (tag.Contains('S')) bottom = Math.Min(GetCanvasHeight(), Math.Max(bottom + delta.Y, top + minH));
 
-        return new Rect(left, top, Math.Max(minSize, right - left), Math.Max(minSize, bottom - top));
+        return new Rect(left, top, right - left, bottom - top);
     }
 
     private void PositionAndShowAnnotationToolbar()
@@ -1164,32 +1248,6 @@ public partial class ScreenCaptureOverlay : Window
         Canvas.SetTop(AnnotationToolbar, y);
     }
 
-    private void UpdateFourRectDimMask(Rect hole)
-    {
-        double totalW = GetCanvasWidth();
-        double totalH = GetCanvasHeight();
-
-        if (hole.IsEmpty || hole.Width <= 0 || hole.Height <= 0)
-        {
-            SetRect(TopDim, 0, 0, totalW, totalH);
-            SetRect(BottomDim, 0, 0, 0, 0);
-            SetRect(LeftDim, 0, 0, 0, 0);
-            SetRect(RightDim, 0, 0, 0, 0);
-            return;
-        }
-
-        double x = Math.Clamp(hole.X, 0, totalW);
-        double y = Math.Clamp(hole.Y, 0, totalH);
-        double right = Math.Clamp(hole.Right, x, totalW);
-        double bottom = Math.Clamp(hole.Bottom, y, totalH);
-        double h = bottom - y;
-
-        SetRect(TopDim, 0, 0, totalW, y);
-        SetRect(BottomDim, 0, bottom, totalW, Math.Max(0, totalH - bottom));
-        SetRect(LeftDim, 0, y, x, h);
-        SetRect(RightDim, right, y, Math.Max(0, totalW - right), h);
-    }
-
     private double GetCanvasWidth() => ActualWidth > 0 ? ActualWidth : Width;
     private double GetCanvasHeight() => ActualHeight > 0 ? ActualHeight : Height;
 
@@ -1198,14 +1256,6 @@ public partial class ScreenCaptureOverlay : Window
 
     private static Point ClampToRect(Point p, Rect r) =>
         new(Math.Clamp(p.X, r.Left, Math.Max(r.Left, r.Right)), Math.Clamp(p.Y, r.Top, Math.Max(r.Top, r.Bottom)));
-
-    private static void SetRect(Rectangle r, double left, double top, double width, double height)
-    {
-        Canvas.SetLeft(r, left);
-        Canvas.SetTop(r, top);
-        r.Width = Math.Max(0, width);
-        r.Height = Math.Max(0, height);
-    }
 
     private static Rect MakeRect(Point a, Point b) =>
         new(Math.Min(a.X, b.X), Math.Min(a.Y, b.Y), Math.Abs(a.X - b.X), Math.Abs(a.Y - b.Y));
@@ -1330,6 +1380,8 @@ public partial class ScreenCaptureOverlay : Window
     {
         ClearCommittedAnnotationVisuals();
         _annotations.Clear();
+        CancelPendingDrag();
+        SelectionImage.Source = null;
         FrozenScreenImage.Source = null;
         _desktopSnapshot = null;
         CaptureAnnotationRenderer.ScheduleDeferredLohCleanup();

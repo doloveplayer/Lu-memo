@@ -53,12 +53,20 @@
     </Window.Resources>
 
     <Grid x:Name="RootGrid"
+          LostMouseCapture="RootGrid_LostMouseCapture"
           MouseLeftButtonDown="RootGrid_MouseLeftButtonDown"
           MouseMove="RootGrid_MouseMove"
           MouseLeftButtonUp="RootGrid_MouseLeftButtonUp"
           MouseRightButtonUp="RootGrid_MouseRightButtonUp">
-        <!-- Opaque frozen desktop snapshot (no WS_EX_LAYERED alpha compositing -> 60 FPS smooth dragging!) -->
-        <Image x:Name="FrozenScreenImage" Stretch="Fill" />
+        <!-- The dim background is composited once. Only the original snapshot is revealed. -->
+        <Image x:Name="FrozenScreenImage" Stretch="Fill" SnapsToDevicePixels="True"
+               UseLayoutRounding="True" RenderOptions.BitmapScalingMode="NearestNeighbor" />
+        <Image x:Name="SelectionImage" Stretch="Fill" SnapsToDevicePixels="True"
+               UseLayoutRounding="True" RenderOptions.BitmapScalingMode="NearestNeighbor" IsHitTestVisible="False">
+            <Image.Clip>
+                <RectangleGeometry x:Name="SelectionViewport" Rect="0,0,0,0" />
+            </Image.Clip>
+        </Image>
 
         <Canvas x:Name="OverlayCanvas" IsHitTestVisible="True">
             <!-- Layer 1: Live real-pixel mosaic preview (below vectors, clipped to selection) -->
@@ -67,13 +75,7 @@
             <!-- Layer 2: Committed + live-preview vector annotations (rectangles, arrows, text) -->
             <Canvas x:Name="AnnotationCanvas" IsHitTestVisible="False" />
 
-            <!-- Layer 3: 4 ultra-cheap axis-aligned dim rectangles (cleanly masks outside selection) -->
-            <Rectangle x:Name="TopDim" Fill="#7A0F172A" IsHitTestVisible="False" />
-            <Rectangle x:Name="BottomDim" Fill="#7A0F172A" IsHitTestVisible="False" />
-            <Rectangle x:Name="LeftDim" Fill="#7A0F172A" IsHitTestVisible="False" />
-            <Rectangle x:Name="RightDim" Fill="#7A0F172A" IsHitTestVisible="False" />
-
-            <!-- Layer 4: Selection Border + 8 Edge/Corner Resize Handles -->
+            <!-- Layer 3: Selection Border + 8 Edge/Corner Resize Handles -->
             <Border x:Name="SelectionBorder"
                     Visibility="Collapsed"
                     BorderBrush="#38BDF8"
@@ -93,11 +95,13 @@
             <!-- Selection Pixel Size Badge -->
             <Border x:Name="DimensionBadge"
                     Visibility="Collapsed"
+                    Width="108" Height="22"
                     Background="#DD0F172A"
                     CornerRadius="4"
                     Padding="7,3"
                     IsHitTestVisible="False">
                 <TextBlock x:Name="DimensionText"
+                           TextAlignment="Center" VerticalAlignment="Center"
                            Foreground="#E0F2FE"
                            FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"
                            FontSize="11.5" />

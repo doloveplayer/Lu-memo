@@ -29,6 +29,7 @@ public sealed class OverviewNoteCardVm
     public required SolidColorBrush StatusBorder { get; init; }
     public required SolidColorBrush StatusDot { get; init; }
     public required SolidColorBrush ProjectAccentBrush { get; init; }
+    public string? ProjectIcon { get; init; }
     public required bool HasExternalUpdate { get; init; }
     public required bool IsOverdue { get; init; }
     public required string PreviewText { get; init; }
@@ -156,12 +157,14 @@ public partial class OverviewWindow : Window
                     : FirstLineSnippet(parsed.ProseMarkdown));
 
             string projName = "草稿";
+            string? projectIcon = null;
             SolidColorBrush projBrush = draftAccent;
             if (!note.IsDraft)
             {
                 if (projectLookup.TryGetValue(note.Project!, out var pCfg))
                 {
                     projName = pCfg.Name;
+                    projectIcon = pCfg.Icon;
                     projBrush = GetFrozenBrush(pCfg.Color);
                 }
                 else
@@ -189,6 +192,7 @@ public partial class OverviewWindow : Window
                 StatusBorder = GetFrozenBrush(stInfo.BorderHex),
                 StatusDot = GetFrozenBrush(stInfo.DotHex),
                 ProjectAccentBrush = projBrush,
+                ProjectIcon = projectIcon,
                 HasExternalUpdate = note.HasExternalUpdate,
                 IsOverdue = note.RemindAt.HasValue && note.RemindAt.Value <= now,
                 PreviewText = preview,

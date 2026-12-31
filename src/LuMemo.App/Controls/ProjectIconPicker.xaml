@@ -1,0 +1,34 @@
+<UserControl x:Class="LuMemo.App.Controls.ProjectIconPicker"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Button x:Name="Trigger" Style="{StaticResource SecondaryButton}"
+                Width="54" Height="28" Padding="4,0" FontSize="11.5"
+                ToolTip="选择项目图案或 Emoji" Click="OpenPicker" Content="图案 ▾" />
+        <Popup x:Name="Picker" PlacementTarget="{Binding ElementName=Trigger}"
+               Placement="Bottom" VerticalOffset="4" AllowsTransparency="True" StaysOpen="False">
+            <Border Background="{DynamicResource BgElevated}" BorderBrush="{DynamicResource BorderOuter}"
+                    BorderThickness="1" CornerRadius="12" Padding="12" KeyDown="Picker_KeyDown">
+                <StackPanel Width="256">
+                    <DockPanel Margin="0,0,0,6">
+                        <Button DockPanel.Dock="Right" Style="{StaticResource SubtleButton}"
+                                Height="24" Padding="8,0" FontSize="11" Content="清除图案" Click="ClearIcon" />
+                        <TextBlock Text="项目图案" FontSize="13" FontWeight="SemiBold"
+                                   Foreground="{DynamicResource TextPrimary}" VerticalAlignment="Center" />
+                    </DockPanel>
+                    <UniformGrid x:Name="SymbolGrid" Columns="8" />
+                    <Border Height="1" Margin="0,6" Background="{DynamicResource BorderSubtle}" />
+                    <UniformGrid x:Name="EmojiGrid" Columns="8" />
+                    <TextBlock x:Name="Hint" FontSize="11.5" Foreground="{DynamicResource TextSecondary}"
+                               Text="输入或粘贴一个 Emoji（Win + .）" Margin="2,10,0,5" />
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Style="{StaticResource PrimaryButton}" Height="30"
+                                Margin="6,0,0,0" Content="使用" Click="ApplyCustom" />
+                        <TextBox x:Name="CustomIcon" Style="{StaticResource IosTextBox}" Height="30"
+                                 FontFamily="Segoe UI Emoji, Microsoft YaHei UI" FontSize="16" />
+                    </DockPanel>
+                </StackPanel>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

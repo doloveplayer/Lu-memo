@@ -1,6 +1,7 @@
 {
   "schema_version": 1,
   "workspace_name": "Sample Workspace",
+  "starter_note_requested": false,
   "theme": "system",
   "dock": {
     "edge": "right",
@@ -23,6 +24,7 @@
     {
       "id": "engineering",
       "name": "Engineering",
+      "icon": "icon:code",
       "color": "#3B82F6",
       "order": 1,
       "archived": false
@@ -30,6 +32,7 @@
     {
       "id": "research",
       "name": "Research",
+      "icon": "🎓",
       "color": "#8B5CF6",
       "order": 2,
       "archived": false

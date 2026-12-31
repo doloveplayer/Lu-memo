@@ -14,7 +14,7 @@ namespace LuMemo.Cli;
 /// </summary>
 public static class CliRunner
 {
-    public const string Version = "0.3.1";
+    public const string Version = "0.3.2";
 
     private static readonly JsonSerializerOptions PrettyJson = new()
     {

@@ -97,7 +97,7 @@
                                                 Padding="7,1"
                                                 Margin="8,0,0,0"
                                                 VerticalAlignment="Center">
-                                            <TextBlock Text="v0.3.1"
+                                            <TextBlock Text="v0.3.2"
                                                        FontSize="10"
                                                        FontWeight="SemiBold"
                                                        FontFamily="Cascadia Code, Consolas, Microsoft YaHei UI"

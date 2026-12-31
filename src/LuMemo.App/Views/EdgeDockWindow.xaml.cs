@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -5,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using Microsoft.Win32;
+using LuMemo.App.Controls;
 using LuMemo.App.Services;
 using LuMemo.App.Win32;
 using WpfBrushes = System.Windows.Media.Brushes;
@@ -152,9 +154,9 @@ public partial class EdgeDockWindow : Window
             int overdue = projNotes.Count(n => n.RemindAt.HasValue && n.RemindAt.Value <= now);
             bool isActive = lastNote != null && string.Equals(lastNote.Project, proj.Id, StringComparison.OrdinalIgnoreCase);
 
-            string shortName = proj.Name.Length > 3 ? proj.Name[..3] : proj.Name;
             TabsPanel.Children.Add(BuildDockButton(
-                label: shortName,
+                label: proj.Name,
+                icon: proj.Icon,
                 dotColorHex: proj.Color,
                 isActive: isActive,
                 hasUnread: unread,
@@ -164,6 +166,20 @@ public partial class EdgeDockWindow : Window
         }
     }
 
+    private static string ShortProjectName(string name)
+    {
+        var elements = StringInfo.GetTextElementEnumerator(name);
+        string result = "";
+        for (int count = 0; count < 2 && elements.MoveNext();)
+        {
+            string glyph = elements.GetTextElement();
+            if (string.IsNullOrWhiteSpace(glyph)) continue;
+            result += glyph;
+            count++;
+        }
+        return result;
+    }
+
     private WpfButton BuildDockButton(
         string label,
         string? dotColorHex,
@@ -171,9 +187,11 @@ public partial class EdgeDockWindow : Window
         bool hasUnread,
         int overdueCount,
         Action onClick,
-        string? tooltip = null)
+        string? tooltip = null,
+        string? icon = null)
     {
-        var grid = new Grid { Width = 48, Height = 36 };
+        // 48 × 38 button with a 1px border.
+        var grid = new Grid { Width = 46, Height = 36 };
 
         // Left 3px BrandPrimary capsule indicator when active
         if (isActive)
@@ -190,41 +208,48 @@ public partial class EdgeDockWindow : Window
             });
         }
 
-        var contentStack = new StackPanel
-        {
-            Orientation = Orientation.Horizontal,
-            HorizontalAlignment = WpfHorizontalAlignment.Center,
-            VerticalAlignment = WpfVerticalAlignment.Center
-        };
+        bool hasIcon = ProjectBadge.HasIcon(icon);
+        bool isProject = dotColorHex != null;
+        var foreground = isActive
+            ? ThemeManager.GetBrush("AccentText", "#0066D6")
+            : ThemeManager.GetBrush("TextSecondary", "#636366");
 
-        // 6px project color dot for project groups
-        if (!string.IsNullOrWhiteSpace(dotColorHex))
+        if (dotColorHex != null)
         {
-            SolidColorBrush dotBrush;
-            try { dotBrush = new SolidColorBrush((WpfColor)WpfColorConverter.ConvertFromString(dotColorHex)); }
-            catch { dotBrush = ThemeManager.GetBrush("BrandPrimary", "#007AFF"); }
-
-            contentStack.Children.Add(new Ellipse
+            SolidColorBrush accent;
+            try { accent = RichTextMarkdownConverter.BrushFromHex(dotColorHex); }
+            catch (FormatException) { accent = ThemeManager.GetBrush("BrandPrimary", "#007AFF"); }
+            grid.Children.Add(new Ellipse
             {
-                Width = 6,
-                Height = 6,
-                Fill = dotBrush,
-                Margin = new Thickness(0, 0, 3.5, 0),
-                VerticalAlignment = WpfVerticalAlignment.Center
+                Width = 6, Height = 6, Fill = accent,
+                HorizontalAlignment = WpfHorizontalAlignment.Left,
+                VerticalAlignment = WpfVerticalAlignment.Center,
+                Margin = new Thickness(6, 0, 0, 0)
             });
         }
 
-        contentStack.Children.Add(new TextBlock
+        if (hasIcon)
         {
-            Text = label,
-            FontSize = 11.5,
-            FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold,
-            Foreground = isActive
-                ? ThemeManager.GetBrush("AccentText", "#0066D6")
-                : ThemeManager.GetBrush("TextSecondary", "#636366"),
-            VerticalAlignment = WpfVerticalAlignment.Center
-        });
-        grid.Children.Add(contentStack);
+            var symbol = ProjectBadge.CreateIcon(icon!, foreground, ProjectBadge.IsSingleGlyph(icon) ? 24 : 18);
+            symbol.HorizontalAlignment = WpfHorizontalAlignment.Center;
+            symbol.VerticalAlignment = WpfVerticalAlignment.Center;
+            grid.Children.Add(symbol);
+        }
+        else
+        {
+            grid.Children.Add(new TextBlock
+            {
+                Text = isProject ? ShortProjectName(label) : label,
+                Width = isProject ? 29 : 46,
+                Margin = new Thickness(isProject ? 16 : 0, 0, 0, 0),
+                HorizontalAlignment = WpfHorizontalAlignment.Left,
+                TextAlignment = isProject ? TextAlignment.Left : TextAlignment.Center,
+                FontSize = 11.5,
+                FontWeight = isActive ? FontWeights.Bold : FontWeights.SemiBold,
+                Foreground = foreground,
+                VerticalAlignment = WpfVerticalAlignment.Center
+            });
+        }
 
         if (overdueCount > 0)
         {

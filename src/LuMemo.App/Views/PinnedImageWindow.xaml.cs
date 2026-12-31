@@ -8,6 +8,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using LuMemo.App.Capture;
+using LuMemo.App.Services;
 using LuMemo.App.Win32;
 
 namespace LuMemo.App.Views;
@@ -96,7 +97,7 @@ public partial class PinnedImageWindow : Window
         _onImageSaved = onImageSaved;
         InitializeComponent();
 
-        _sourceBitmap = LoadBitmapFromDiskNoLock(imageFullPath);
+        _sourceBitmap = ImageClipboard.LoadBitmap(imageFullPath);
         PinnedImageView.Source = _sourceBitmap;
         LabelText.Text = $"📌 {label} · 滚轮/底角缩放 · 双击原图";
 
@@ -156,23 +157,12 @@ public partial class PinnedImageWindow : Window
             return;
         try
         {
-            _sourceBitmap = LoadBitmapFromDiskNoLock(_imageFullPath);
+            _sourceBitmap = ImageClipboard.LoadBitmap(_imageFullPath);
             PinnedImageView.Source = _sourceBitmap;
         }
         catch { }
     }
 
-    private static BitmapSource LoadBitmapFromDiskNoLock(string fullPath)
-    {
-        using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-        var bmp = new BitmapImage();
-        bmp.BeginInit();
-        bmp.CacheOption = BitmapCacheOption.OnLoad;
-        bmp.StreamSource = fs;
-        bmp.EndInit();
-        bmp.Freeze();
-        return bmp;
-    }
 
     #region Annotation Mode Lifecycle & Toolbar
 
@@ -430,11 +420,9 @@ public partial class PinnedImageWindow : Window
     {
         if (_isAnnotating)
         {
-            if (InlineTextBox.Visibility == Visibility.Visible)
-            {
-                CancelInlineText();
-                return;
-            }
+            if (InlineTextBox.IsMouseOver)
+                return; // Keep the text editor's own context menu.
+            CommitInlineTextIfOpen();
             if (_isDrawing)
             {
                 _isDrawing = false;
@@ -444,7 +432,10 @@ public partial class PinnedImageWindow : Window
             }
         }
 
-        var menu = new ContextMenu();
+        var menu = new ContextMenu { PlacementTarget = StageGrid };
+        var copyItem = new MenuItem { Header = "复制图片 (Ctrl+C)" };
+        copyItem.Click += (_, _) => CopyCurrentImageToClipboard();
+        menu.Items.Add(copyItem);
         if (!_isAnnotating)
         {
             var editItem = new MenuItem { Header = "✎ 二次标注（矩形 / 箭头 / 马赛克 / 文字）" };
@@ -463,14 +454,11 @@ public partial class PinnedImageWindow : Window
             menu.Items.Add(new Separator());
         }
 
-        var copyItem = new MenuItem { Header = "复制图片到剪贴板 (Ctrl+C)" };
-        copyItem.Click += (_, _) => CopyCurrentImageToClipboard();
         var openItem = new MenuItem { Header = "用 Windows 默认照片查看器打开原图" };
         openItem.Click += (_, _) => OpenInDefaultPhotos();
         var closeItem = new MenuItem { Header = "关闭此贴图 (Esc)" };
         closeItem.Click += (_, _) => Close();
 
-        menu.Items.Add(copyItem);
         menu.Items.Add(openItem);
         menu.Items.Add(new Separator());
         menu.Items.Add(closeItem);
@@ -865,11 +853,18 @@ public partial class PinnedImageWindow : Window
         }
     }
 
-    private void CopyCurrentImageToClipboard()
+    private async void CopyCurrentImageToClipboard()
     {
-        var bmp = RenderCurrentStateBitmap();
-        if (bmp != null)
-            Clipboard.SetImage(bmp);
+        try
+        {
+            var bitmap = RenderCurrentStateBitmap();
+            if (bitmap != null)
+                await ImageClipboard.CopyAsync(() => bitmap);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"复制图片失败：{ex.Message}", "Lu-memo", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
     }
 
     private void UndoLastAnnotation()

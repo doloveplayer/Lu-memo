@@ -48,11 +48,8 @@ public sealed class WorkspaceController : IDisposable
         Action? releaseSingleInstanceForRestart = null)
     {
         _releaseSingleInstanceForRestart = releaseSingleInstanceForRestart;
-        _store = new WorkspaceStore(workspacePath);
+        _store = new WorkspaceStore(workspacePath, createStarterNotes);
         ThemeManager.Apply(_store.Config.Theme);
-
-        if (createStarterNotes)
-            EnsureStarterNotesIfEmpty();
 
         _notes.AddRange(_store.LoadAllActiveNotes());
         _store.ExternalFileChanged += OnExternalFileChanged;
@@ -550,7 +547,7 @@ public sealed class WorkspaceController : IDisposable
         RefreshAllStatusVisuals();
     }
 
-    public ProjectConfig AddProject(string name, string colorHex)
+    public ProjectConfig AddProject(string name, string colorHex, string? icon = null)
     {
         string trimmed = name.Trim();
         string baseId = GenerateProjectId(trimmed);
@@ -565,6 +562,7 @@ public sealed class WorkspaceController : IDisposable
             Id = uniqueId,
             Name = trimmed,
             Color = colorHex,
+            Icon = icon,
             Order = maxOrder + 1,
             Archived = false
         };
@@ -1134,17 +1132,6 @@ public sealed class WorkspaceController : IDisposable
 
         win.Left = Math.Max(workArea.Left + 24, rightEdge - win.Width - offset);
         win.Top = Math.Max(workArea.Top + 36, workArea.Top + 72 + offset);
-    }
-
-    private void EnsureStarterNotesIfEmpty()
-    {
-        if (Directory.EnumerateFiles(_store.Paths.NotesDirectory, "*.md", SearchOption.AllDirectories).Any())
-            return;
-
-        var welcome = _store.CreateNote("欢迎使用 Lu-memo", projectId: null, withCheckpointSkeleton: false);
-        welcome.Status = NoteStatus.InProgress;
-        welcome.Body = "随手记一条自由草稿，点击上方工具栏可随时调整字号/颜色、添加 **○ 待办**、**⊞ 表格** 或按 `Ctrl+Alt+A` **内置截图与标注**。\n\n- [ ] 试试双击标题重命名，或点右上角 `—` 折叠为状态胶囊\n- [ ] 点击右上角「草稿 ▾ → 管理项目」按需创建自己的分组目录\n- [ ] 右键屏幕边缘收纳条或托盘图标，可切换主题、快捷键与工作区目录";
-        _store.SaveNote(welcome, updateTimestamp: false);
     }
 
     public void Dispose()
