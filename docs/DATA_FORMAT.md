@@ -33,6 +33,11 @@
 
 ---
 
+### 工作区配置（`config.json`）
+
+- 桌面端在新建配置时将首次选择写入 `starter_note_requested`。只有选择 `true` 且活跃区、归档区均无便笺时，才创建一篇欢迎草稿。已有配置即表示工作区已初始化，包括没有此字段的旧版及 CLI 配置。删除欢迎便笺或清空工作区后，重启不会补建。
+- `projects[].icon` 可省略。支持单个 Emoji（含组合字符）或内置图案键 `icon:folder`、`icon:code`、`icon:flask`、`icon:layers`、`icon:calendar`、`icon:camera`、`icon:edit`、`icon:check`。清除图案后省略此字段。缺省或未知键回退到色点与项目简称，项目 ID、目录和便笺引用保持不变。
+
 ## 2. 便笺文件格式（Markdown + YAML Front Matter）
 
 - **编码**：UTF-8（无 BOM），新建默认 LF (`\n`)，写回时尽量保持文件原有换行风格。

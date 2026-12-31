@@ -37,6 +37,7 @@ public partial class WorkspaceManagerWindow : Window
 
     private void OnThemeChanged(object? sender, EventArgs e)
     {
+        NewProjectIcon.SetIcon(NewProjectIcon.Icon);
         BuildColorSwatches();
         RebuildTabHeaders();
         RefreshCurrentTab();
@@ -215,7 +216,15 @@ public partial class WorkspaceManagerWindow : Window
 
             row.Children.Add(actions);
 
-            var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
+            var left = new DockPanel { VerticalAlignment = VerticalAlignment.Center };
+            var picker = new ProjectIconPicker { Margin = new Thickness(0, 0, 8, 0) };
+            picker.SetIcon(proj.Icon);
+            picker.IconSelected += icon =>
+            {
+                proj.Icon = icon;
+                SaveProjectsAndRefresh($"已更新「{proj.Name}」图案");
+            };
+            left.Children.Add(picker);
             left.Children.Add(new Ellipse
             {
                 Width = 10,
@@ -228,7 +237,6 @@ public partial class WorkspaceManagerWindow : Window
             var nameBox = new TextBox
             {
                 Text = proj.Name,
-                Width = 175,
                 FontSize = 13,
                 FontWeight = FontWeights.SemiBold,
                 Background = Brushes.Transparent,
@@ -247,17 +255,18 @@ public partial class WorkspaceManagerWindow : Window
                     CommitProjectRename(proj, nameBox.Text);
                 }
             };
-            left.Children.Add(nameBox);
-
             string badgeText = proj.Archived ? $"{noteCount} 篇 · 已归档" : $"{noteCount} 篇";
-            left.Children.Add(new TextBlock
+            var countBadge = new TextBlock
             {
                 Text = badgeText,
                 FontSize = 11,
                 Foreground = ThemeManager.GetBrush("TextMuted", "#8E8E93"),
                 VerticalAlignment = VerticalAlignment.Center,
                 Margin = new Thickness(6, 0, 0, 0)
-            });
+            };
+            DockPanel.SetDock(countBadge, Dock.Right);
+            left.Children.Add(countBadge);
+            left.Children.Add(nameBox);
 
             row.Children.Add(left);
             card.Child = row;
@@ -299,7 +308,8 @@ public partial class WorkspaceManagerWindow : Window
             return;
         }
 
-        _controller.AddProject(name, _selectedColor);
+        _controller.AddProject(name, _selectedColor, NewProjectIcon.Icon);
+        NewProjectIcon.SetIcon(null);
         NewProjectNameBox.Clear();
         StatusFooterText.Text = $"已新增项目「{name}」";
         RefreshProjects();

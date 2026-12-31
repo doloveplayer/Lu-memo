@@ -6,7 +6,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>lumemo-cli</AssemblyName>
     <RootNamespace>LuMemo.Cli</RootNamespace>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <Company>doloveplayer</Company>
     <Product>Lu-memo CLI</Product>
   </PropertyGroup>

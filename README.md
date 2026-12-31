@@ -4,8 +4,9 @@
 
 *Local-first, ultra-lightweight Windows desktop sticky notes designed for fast context resumption and human–AI agent collaboration.*
 
-> **最新版本：** [`v0.3.1`](https://github.com/doloveplayer/Lu-memo/releases/latest) — **Cupertino Glass 双主题 UI · 分组目录隔离 · 单文件绿色便携版**  
-> 纯原生 Windows C# / WPF (.NET 10) 单进程桌面端（`LuMemo.exe`）+ 本地 JSON CLI（`lumemo-cli.exe`）。实测 **6 篇工作区冷启动中位数 `799 ms`（100 篇 / 1000 待办 `535 ms`）**、**静置后台 CPU `0%`**、**20 张截图关闭回落 `12.1 MB` 私有内存**、**23 / 23 单元测试全通**。
+> **最新版本 [`v0.3.2`](https://github.com/doloveplayer/Lu-memo/releases/tag/v0.3.2) · 截图拖拽优化、图库复制原图、项目图案**
+>
+> Windows 原生 C# / WPF (.NET 10) 桌面端（`LuMemo.exe`）与本地 JSON CLI（`lumemo-cli.exe`）。[查看性能测试与回归记录](docs/BENCHMARKS.md)。
 
 ---
 
@@ -24,6 +25,13 @@
 > 2. 独立开源版本暂未购买商业代码签名证书，首次运行若遇 Windows SmartScreen 提示，可先核对 `SHA256SUMS.txt` 后点击「更多信息 → 仍要运行」，或按下方步骤自行从源码编译。
 
 ---
+
+## v0.3.2 更新
+
+- **截图选区更跟手**。按 `Ctrl + Alt + A` 框选、移动或缩放时，每帧只处理最新鼠标位置，松手时按最终位置裁剪。
+- **图库一键复制原图**。悬停图片点击复制按钮，或右键选择「复制图片」。在置顶贴图上按 `Ctrl + C` 还能复制尚未保存的标注。
+- **项目图案和 Emoji**。打开「工作区管理 → 项目管理」，为项目选择内置图案或输入一个 Emoji。收纳条、便笺与总览会同步显示，未设置图案的项目显示对齐的两字简称。
+- **空工作区保持空白**。首次启动时取消创建欢迎便笺，或之后删除欢迎便笺，重启都不会自动补建。
 
 ## 为什么做 Lu-memo？
 
@@ -57,7 +65,7 @@ Lu-memo **不是**重型项目管理系统，也不是庞大知识库，它只�
 需要安装 [.NET 10 SDK](https://dotnet.microsoft.com/)（无需 Visual Studio 或 C++ Build Tools）：
 
 ```powershell
-# 1. 运行全量 23 项单元测试（含未知字段保真、冲突阻塞、分组迁移、CLI 全链路、快照与规模压测）
+# 1. 运行全量 32 项单元测试（含工作区初始化、项目图案、截图暗幕、冲突阻塞、CLI 与快照）
 dotnet test src/LuMemo.sln -c Release
 
 # 2. 一键构建单文件绿色便携版（Standalone 免环境独立版 / Lite 轻量版）
@@ -89,7 +97,7 @@ Lu-memo/
 │   ├── LuMemo.Core/           # 零 UI 依赖核心引擎（保真 Front Matter、分组隔离、原子写入、提醒、快照、马赛克）
 │   ├── LuMemo.App/            # Windows 原生 WPF 桌面端（Cupertino Glass 双主题、边缘停靠、截屏标注、贴图二次编辑）
 │   ├── LuMemo.Cli/            # 本地 JSON CLI（lumemo-cli.exe，面向脚本与授权本地 Agent）
-│   └── LuMemo.Tests/          # xUnit 单元测试与并发/规模/CLI 压测（23 项）
+│   └── LuMemo.Tests/          # xUnit 单元测试与并发/规模/CLI 压测（32 项）
 ├── scripts/
 │   ├── build-release.ps1      # 单文件 Standalone / Lite 便携包一键构建脚本
 │   ├── benchmark-phase1.ps1   # Phase 1 基础基准脚本

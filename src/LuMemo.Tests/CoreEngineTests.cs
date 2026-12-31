@@ -20,6 +20,100 @@ public sealed class CoreEngineTests : IDisposable
         Directory.CreateDirectory(_tempDir);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Desktop_InitializesWelcomeDraftOnlyOnce(bool portable, bool requested)
+    {
+        string root = portable ? WorkspaceBootstrap.GetPortableWorkspacePath(_tempDir) : Path.Combine(_tempDir, "custom");
+        string settings = Path.Combine(_tempDir, "settings");
+        WorkspaceBootstrap.SaveSelection(root, portable, _tempDir, settings);
+        using (var first = new WorkspaceStore(root, createStarterNotes: requested))
+        {
+            Assert.True(Directory.Exists(Path.Combine(root, "notes", "草稿")));
+            Assert.Empty(first.Config.Projects);
+            Assert.Equal(requested ? 1 : 0, first.LoadAllActiveNotes().Count);
+        }
+
+        Assert.True(WorkspaceBootstrap.TryResolveExistingWorkspace(null, out var resolved, out var isPortable,
+            envOverride: "", baseDir: _tempDir, bootstrapDirOverride: settings));
+        Assert.Equal(portable, isPortable);
+        using (var reopened = new WorkspaceStore(resolved, createStarterNotes: true))
+        {
+            Assert.Equal(requested, reopened.Config.StarterNoteRequested);
+            if (requested)
+            {
+                var welcome = Assert.Single(reopened.LoadAllActiveNotes());
+                Assert.True(welcome.IsDraft);
+                Assert.Equal("欢迎使用 Lu-memo", welcome.Title);
+                reopened.DeleteNoteToRecovery(welcome);
+            }
+            else
+                Assert.Empty(reopened.LoadAllActiveNotes());
+        }
+
+        using var final = new WorkspaceStore(resolved, createStarterNotes: true);
+        Assert.Empty(final.LoadAllActiveNotes());
+    }
+
+    [Fact]
+    public void Desktop_DoesNotSeedAnImportedWorkspaceWithExistingNotes()
+    {
+        var path = Path.Combine(_tempDir, "notes", "草稿", "保留.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, "已有草稿");
+        using var store = new WorkspaceStore(_tempDir, createStarterNotes: true);
+        Assert.Single(Directory.EnumerateFiles(store.Paths.NotesDirectory, "*.md", SearchOption.AllDirectories));
+        Assert.Equal("已有草稿", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void Desktop_LegacyEmptyWorkspaceKeepsProjectsAndStaysEmpty()
+    {
+        File.WriteAllText(Path.Combine(_tempDir, "config.json"),
+            """{"projects":[{"id":"old","name":"旧分组","color":"#123456"}]}""");
+        using var store = new WorkspaceStore(_tempDir, createStarterNotes: true);
+        Assert.Empty(store.LoadAllActiveNotes());
+        var project = Assert.Single(store.Config.Projects);
+        Assert.Equal("旧分组", project.Name);
+        Assert.Equal("#123456", project.Color);
+        Assert.Null(project.Icon);
+        Assert.Null(store.Config.StarterNoteRequested);
+    }
+
+    [Theory]
+    [InlineData("👩🏽‍💻")]
+    [InlineData("icon:flask")]
+    public void ProjectIcon_RoundTripsAndCanBeCleared(string icon)
+    {
+        using (var store = new WorkspaceStore(_tempDir))
+        {
+            store.Config.Projects.Add(new ProjectConfig { Id = "test", Name = "项目", Icon = icon });
+            store.SaveConfig();
+            using var json = JsonDocument.Parse(File.ReadAllText(store.Paths.ConfigFilePath));
+            Assert.Equal(icon, json.RootElement.GetProperty("projects")[0].GetProperty("icon").GetString());
+        }
+        using (var reopened = new WorkspaceStore(_tempDir))
+        {
+            var project = Assert.Single(reopened.Config.Projects);
+            Assert.Equal(icon, project.Icon);
+            project.Icon = null;
+            reopened.SaveConfig();
+        }
+        using var cleared = new WorkspaceStore(_tempDir);
+        Assert.Null(Assert.Single(cleared.Config.Projects).Icon);
+    }
+
+    [Fact]
+    public void CaptureBackdrop_TintsBgrChannelsAndIgnoresUnusedAlpha()
+    {
+        byte[] pixels = [0, 0, 0, 0, 255, 255, 255, 255, 42, 23, 15, 17, 1, 2, 3, 4];
+        CaptureBackdrop.DimOpaque(pixels.AsSpan(0, 12));
+        Assert.Equal(new byte[] { 20, 11, 7, 255, 153, 144, 140, 255, 42, 23, 15, 255, 1, 2, 3, 4 }, pixels);
+    }
+
     [Fact]
     public void FrontMatterCodec_PreservesUnknownFieldsAndComments()
     {

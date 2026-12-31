@@ -759,12 +759,17 @@
                                 CornerRadius="0,0,18,18">
                             <Grid>
                                 <DockPanel Margin="16,5,16,5">
-                                    <TextBlock x:Name="SaveStatusText"
-                                               DockPanel.Dock="Right"
+                                    <Grid DockPanel.Dock="Right">
+                                        <TextBlock x:Name="SaveStatusText"
                                                Text="已自动保存"
                                                Foreground="{DynamicResource TextMuted}"
                                                FontSize="11"
                                                VerticalAlignment="Center" />
+                                        <TextBlock x:Name="ImageCopyStatus" Visibility="Collapsed"
+                                                   Background="{DynamicResource BgFooter}"
+                                                   Foreground="{DynamicResource AccentText}"
+                                                   TextAlignment="Right" FontSize="11" VerticalAlignment="Center" />
+                                    </Grid>
 
                                     <StackPanel Orientation="Horizontal">
                                         <Button x:Name="RawToggleButton"

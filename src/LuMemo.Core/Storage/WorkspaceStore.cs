@@ -60,11 +60,11 @@ public sealed class WorkspaceStore : IDisposable
     private readonly ConcurrentDictionary<string, CancellationTokenSource> _debounceTokens =
         new(StringComparer.OrdinalIgnoreCase);
 
-    public WorkspaceStore(string rootDirectory)
+    public WorkspaceStore(string rootDirectory, bool? createStarterNotes = null)
     {
         Paths = new WorkspacePaths(rootDirectory);
         Paths.EnsureCreated();
-        Config = LoadOrCreateConfig();
+        Config = LoadOrCreateConfig(createStarterNotes);
         EnsureGroupDirectoriesCreated();
         MigrateFlatNotesToGroupDirectories();
         MigrateLegacyRootAssetsToGroupFolders();
@@ -76,10 +76,14 @@ public sealed class WorkspaceStore : IDisposable
     public event EventHandler<string>? ExternalFileChanged;
     public event EventHandler<string>? ExternalFileDeleted;
 
-    public WorkspaceConfig LoadOrCreateConfig()
+    public WorkspaceConfig LoadOrCreateConfig() => LoadOrCreateConfig(null);
+
+    private WorkspaceConfig LoadOrCreateConfig(bool? starterNoteRequested)
     {
         if (File.Exists(Paths.ConfigFilePath))
         {
+            // Existing configs, including legacy and damaged ones, mark an initialized workspace.
+            starterNoteRequested = null;
             try
             {
                 var json = File.ReadAllText(Paths.ConfigFilePath, Utf8NoBom);
@@ -92,14 +96,21 @@ public sealed class WorkspaceStore : IDisposable
             }
             catch
             {
-                // Keep defaults if config.json is unreadable; preserve broken file in recovery.
+                // Preserve the broken file in recovery.
                 var backup = Path.Combine(Paths.RecoveryDirectory, $"config-corrupt-{DateTime.Now:yyyyMMdd-HHmmss}.json");
                 File.Copy(Paths.ConfigFilePath, backup, overwrite: true);
             }
         }
 
-        Config = new WorkspaceConfig();
+        Config = new WorkspaceConfig { StarterNoteRequested = starterNoteRequested };
         SaveConfig();
+        if (starterNoteRequested == true &&
+            !Directory.EnumerateFiles(Paths.NotesDirectory, "*.md", SearchOption.AllDirectories).Any() &&
+            !Directory.EnumerateFiles(Paths.ArchiveDirectory, "*.md", SearchOption.AllDirectories).Any())
+        {
+            const string welcomeBody = "随手记一条自由草稿，点击上方工具栏可随时调整字号/颜色、添加 **○ 待办**、**⊞ 表格** 或按 `Ctrl+Alt+A` **内置截图与标注**。\n\n- [ ] 试试双击标题重命名，或点右上角 `—` 折叠为状态胶囊\n- [ ] 点击右上角「草稿 ▾ → 管理项目」按需创建自己的分组目录\n- [ ] 右键屏幕边缘收纳条或托盘图标，可切换主题、快捷键与工作区目录";
+            CreateNoteWithBody("欢迎使用 Lu-memo", null, welcomeBody);
+        }
         return Config;
     }
 
@@ -324,6 +335,14 @@ public sealed class WorkspaceStore : IDisposable
 
     public NoteDocument CreateNote(string title, string? projectId = null, bool withCheckpointSkeleton = false)
     {
+        string body = withCheckpointSkeleton
+            ? "- [ ] \n\n| 事项 | 进度 | 备注 |\n| --- | --- | --- |\n|  |  |  |"
+            : "";
+        return CreateNoteWithBody(title, projectId, body);
+    }
+
+    private NoteDocument CreateNoteWithBody(string title, string? projectId, string body)
+    {
         EnsureGroupDirectoriesCreated();
         string cleanTitle = string.IsNullOrWhiteSpace(title) ? "快速草稿" : title.Trim();
         string slug = SanitizeId(cleanTitle);
@@ -336,10 +355,6 @@ public sealed class WorkspaceStore : IDisposable
             uniqueId = $"{slug}-{DateTime.Now:yyyyMMdd-HHmmss}-{counter++}";
             filePath = Path.Combine(targetDir, $"{uniqueId}.md");
         }
-
-        string body = withCheckpointSkeleton
-            ? "- [ ] \n\n| 事项 | 进度 | 备注 |\n| --- | --- | --- |\n|  |  |  |"
-            : "";
 
         var doc = new NoteDocument
         {

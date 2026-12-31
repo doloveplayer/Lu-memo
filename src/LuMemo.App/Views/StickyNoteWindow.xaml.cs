@@ -612,14 +612,13 @@ public partial class StickyNoteWindow : Window
     {
         var projCfg = _doc.IsDraft ? null : _controller.Config.Projects.FirstOrDefault(p => p.Id.Equals(_doc.Project, StringComparison.OrdinalIgnoreCase));
         string projName = _doc.IsDraft ? "草稿" : (projCfg?.Name ?? _doc.Project!);
-        string dotHex = projCfg?.Color ?? (ThemeManager.IsDarkActive ? "#8E8E93" : "#8E8E93");
+        string dotHex = projCfg?.Color ?? "#8E8E93";
 
         var content = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        content.Children.Add(new Ellipse
+        content.Children.Add(new ProjectBadge
         {
-            Width = 6,
-            Height = 6,
-            Fill = RichTextMarkdownConverter.BrushFromHex(dotHex),
+            Icon = projCfg?.Icon,
+            Accent = RichTextMarkdownConverter.BrushFromHex(dotHex),
             Margin = new Thickness(0, 0, 5, 0),
             VerticalAlignment = VerticalAlignment.Center
         });
@@ -978,14 +977,7 @@ public partial class StickyNoteWindow : Window
             if (!File.Exists(fullPath))
                 return (null, 1.5);
 
-            using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-            var bmp = new BitmapImage();
-            bmp.BeginInit();
-            bmp.CacheOption = BitmapCacheOption.OnLoad;
-            bmp.DecodePixelWidth = 520;
-            bmp.StreamSource = fs;
-            bmp.EndInit();
-            bmp.Freeze();
+            var bmp = ImageClipboard.LoadBitmap(fullPath, decodeWidth: 520);
 
             double aspect = bmp.PixelHeight > 0
                 ? Math.Clamp((double)bmp.PixelWidth / bmp.PixelHeight, 0.35, 4.5)
@@ -1060,6 +1052,62 @@ public partial class StickyNoteWindow : Window
             if (!entry.IsDecoded || entry.ImageView.Source == null)
                 BeginDecodeCardThumbnailAsync(entry, ver);
         }
+    }
+
+    private int _copyStatusVersion;
+
+    private async void CopyGalleryImage(string path)
+    {
+        int version = ++_copyStatusVersion;
+        ImageCopyStatus.Text = "正在复制原图…";
+        ImageCopyStatus.Visibility = Visibility.Visible;
+        try
+        {
+            bool copied = await ImageClipboard.CopyAsync(() => ImageClipboard.LoadBitmap(path));
+            if (version != _copyStatusVersion) return;
+            ImageCopyStatus.Text = copied ? "已复制图片到剪贴板" : "";
+        }
+        catch (Exception ex)
+        {
+            if (version != _copyStatusVersion) return;
+            ImageCopyStatus.Text = ex is FileNotFoundException or DirectoryNotFoundException
+                ? "原图已移走或删除" : "复制失败，请重试";
+        }
+
+        await Task.Delay(2000);
+        if (version == _copyStatusVersion)
+            ImageCopyStatus.Visibility = Visibility.Collapsed;
+    }
+
+    private Button CreateGalleryAction(string icon, string tooltip, Action action)
+    {
+        var button = new Button
+        {
+            Width = 22,
+            Height = 20,
+            Style = (Style)FindResource("GhostIconButton"),
+            ToolTip = tooltip,
+            Content = new System.Windows.Shapes.Path
+            {
+                Data = (Geometry)FindResource(icon),
+                Stretch = Stretch.Uniform,
+                Width = 12,
+                Height = 12,
+                Stroke = Brushes.White,
+                StrokeThickness = 1.6,
+                StrokeStartLineCap = PenLineCap.Round,
+                StrokeEndLineCap = PenLineCap.Round,
+                StrokeLineJoin = PenLineJoin.Round
+            }
+        };
+        button.Resources["BgHover"] = GalleryThumbBgBrush;
+        button.Resources["BgPressed"] = Brushes.Black;
+        button.Click += (_, e) =>
+        {
+            e.Handled = true;
+            action();
+        };
+        return button;
     }
 
     private MasonryCardEntry CreateMasonryCardEntry(GalleryImageItem imgItem, string fullPath)
@@ -1150,7 +1198,7 @@ public partial class StickyNoteWindow : Window
         card.Children.Add(imgBorder);
 
         // Top-left label badge (图1 / 图2)
-        card.Children.Add(new Border
+        var labelBadge = new Border
         {
             Background = GalleryChromeBgBrush,
             CornerRadius = new CornerRadius(6),
@@ -1160,7 +1208,8 @@ public partial class StickyNoteWindow : Window
             VerticalAlignment = VerticalAlignment.Top,
             IsHitTestVisible = false,
             Child = labelBlock
-        });
+        };
+        card.Children.Add(labelBadge);
 
         // Top-right action capsule (revealed cleanly ONLY on hover over this card)
         var topRightBar = new Border
@@ -1176,81 +1225,46 @@ public partial class StickyNoteWindow : Window
         };
         var topRightPanel = new StackPanel { Orientation = Orientation.Horizontal };
 
-        var pinImgBtn = new Button
+        void PinImage()
         {
-            Width = 22,
-            Height = 20,
-            Margin = new Thickness(0, 0, 2, 0),
-            Background = Brushes.Transparent,
-            Foreground = Brushes.White,
-            BorderThickness = new Thickness(0),
-            Cursor = Cursors.Hand,
-            ToolTip = "以当前预览尺寸钉到屏幕置顶（独立缩放、不受便笺缩放影响）",
-            Content = TryFindResource("IconPin") is Geometry pinGeo
-                ? new System.Windows.Shapes.Path
-                {
-                    Data = pinGeo,
-                    Stretch = Stretch.Uniform,
-                    Width = 11,
-                    Height = 11,
-                    Stroke = Brushes.White,
-                    StrokeThickness = 1.7,
-                    StrokeStartLineCap = PenLineCap.Round,
-                    StrokeEndLineCap = PenLineCap.Round,
-                    StrokeLineJoin = PenLineJoin.Round
-                }
-                : new TextBlock { Text = "📌", FontSize = 10 }
-        };
-        pinImgBtn.Click += (_, e) =>
-        {
-            e.Handled = true;
             double pinW = entry.CurrentWidth > 40 ? entry.CurrentWidth : imgBorder.ActualWidth;
             double pinH = entry.CurrentHeight > 30 ? entry.CurrentHeight : imgBorder.ActualHeight;
             var spawn = new Point(Math.Max(20, Left - pinW - 14), Top + 40);
             _controller.PinImageToScreen(entry.FullPath, entry.Label, pinW, pinH, spawn);
-        };
-        topRightPanel.Children.Add(pinImgBtn);
+        }
 
-        string capturedRelPath = imgItem.RelativePath;
-        var removeBtn = new Button
+        void CopyImage() => CopyGalleryImage(entry.FullPath);
+        void RemoveImage() => RemoveGalleryImage(entry.RelativePath);
+
+        var menu = new ContextMenu();
+        void AddMenuItem(string title, Action action)
         {
-            Width = 20,
-            Height = 20,
-            Background = Brushes.Transparent,
-            Foreground = Brushes.White,
-            BorderThickness = new Thickness(0),
-            Cursor = Cursors.Hand,
-            ToolTip = "移除图片并同步清除正文标签（原图保留在 assets/）",
-            Content = TryFindResource("IconClose") is Geometry closeGeo
-                ? new System.Windows.Shapes.Path
-                {
-                    Data = closeGeo,
-                    Stretch = Stretch.Uniform,
-                    Width = 9.5,
-                    Height = 9.5,
-                    Stroke = Brushes.White,
-                    StrokeThickness = 1.9,
-                    StrokeStartLineCap = PenLineCap.Round,
-                    StrokeEndLineCap = PenLineCap.Round
-                }
-                : new TextBlock { Text = "×", FontSize = 11.5 }
-        };
-        removeBtn.Click += (_, e) =>
-        {
-            e.Handled = true;
-            RemoveGalleryImage(capturedRelPath);
-        };
-        topRightPanel.Children.Add(removeBtn);
+            var item = new MenuItem { Header = title };
+            item.Click += (_, _) => action();
+            menu.Items.Add(item);
+        }
+        AddMenuItem("复制图片", CopyImage);
+        AddMenuItem("钉在屏幕上", PinImage);
+        AddMenuItem("用系统查看器打开", () => OpenWithSystemShell(entry.FullPath));
+        menu.Items.Add(new Separator());
+        AddMenuItem("从便笺移除", RemoveImage);
+        card.ContextMenu = menu;
+
+        topRightPanel.Children.Add(CreateGalleryAction("IconCopy", "复制图片", CopyImage));
+        topRightPanel.Children.Add(CreateGalleryAction("IconPin", "以当前预览尺寸钉在屏幕上", PinImage));
+        topRightPanel.Children.Add(CreateGalleryAction("IconClose", "从便笺移除并清除正文标签（保留原图）", RemoveImage));
         topRightBar.Child = topRightPanel;
         card.Children.Add(topRightBar);
 
         card.MouseEnter += (_, _) =>
         {
+            if (card.ActualWidth < 130) labelBadge.Opacity = 0;
             topRightBar.Opacity = 1;
             topRightBar.IsHitTestVisible = true;
         };
         card.MouseLeave += (_, _) =>
         {
+            labelBadge.Opacity = 1;
             topRightBar.Opacity = 0;
             topRightBar.IsHitTestVisible = false;
         };
@@ -2136,9 +2150,16 @@ public partial class StickyNoteWindow : Window
 
         foreach (var p in _controller.Config.Projects.Where(p => !p.Archived).OrderBy(p => p.Order))
         {
+            var header = new StackPanel { Orientation = Orientation.Horizontal };
+            header.Children.Add(new ProjectBadge
+            {
+                Icon = p.Icon, Accent = RichTextMarkdownConverter.BrushFromHex(p.Color),
+                VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 6, 0)
+            });
+            header.Children.Add(new TextBlock { Text = p.Name });
             var mi = new MenuItem
             {
-                Header = p.Name,
+                Header = header,
                 FontWeight = string.Equals(_doc.Project, p.Id, StringComparison.OrdinalIgnoreCase) ? FontWeights.Bold : FontWeights.Normal
             };
             string pid = p.Id;

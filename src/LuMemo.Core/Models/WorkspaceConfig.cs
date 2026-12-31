@@ -10,6 +10,12 @@ public sealed class WorkspaceConfig
     [JsonPropertyName("workspace_name")]
     public string WorkspaceName { get; set; } = "Lu-memo Workspace";
 
+    // A value records the desktop's one-time initialization choice. Legacy workspaces
+    // and workspaces created by the CLI have no recorded choice.
+    [JsonPropertyName("starter_note_requested")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public bool? StarterNoteRequested { get; set; }
+
     [JsonPropertyName("theme")]
     public string Theme { get; set; } = "system";
 
@@ -126,6 +132,10 @@ public sealed class ProjectConfig
 
     [JsonPropertyName("color")]
     public string Color { get; set; } = "#2563EB";
+
+    [JsonPropertyName("icon")]
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Icon { get; set; }
 
     [JsonPropertyName("order")]
     public int Order { get; set; }
